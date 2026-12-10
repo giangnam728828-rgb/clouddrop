@@ -224,9 +224,10 @@ async function load() {
   renderLoading();
   // Pages 的 /s/* 静态重写会把请求交给 s.html。
   // 优先读取 _redirects 传入的 query token；同时兼容历史上只保留 /s/:token 的地址。
+  const injectedToken = String(window.CLOUDDROP_SHARE_TOKEN || '').trim();
   const queryToken = new URLSearchParams(location.search).get('token');
   const pathMatch = location.pathname.match(/\/s\/([^/]+)\/?$/);
-  let token = queryToken || (pathMatch ? pathMatch[1] : '');
+  let token = injectedToken || queryToken || (pathMatch ? pathMatch[1] : '');
   try { token = decodeURIComponent(token); } catch { /* 保留原值，后续由 API 返回明确错误 */ }
   state.token = token;
   if (!token) {
