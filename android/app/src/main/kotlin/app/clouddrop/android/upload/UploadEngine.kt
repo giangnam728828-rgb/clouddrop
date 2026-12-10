@@ -170,6 +170,11 @@ class UploadEngine(
                 throw ApiException("PARTS_INCOMPLETE", "分片不完整：${allParts.size}/${task.totalParts}", 409)
             }
             val result = api.complete(sessionId, allParts, null)
+            result.share?.let { share ->
+                if (!share.collectionId.isNullOrBlank() && !share.url.isNullOrBlank()) {
+                    settings.saveShareUrl(share.collectionId, share.url)
+                }
+            }
             db.patchTask(
                 taskId,
                 ContentValues().apply {
