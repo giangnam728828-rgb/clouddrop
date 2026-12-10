@@ -5,7 +5,8 @@
 //   ADMIN_PASSWORD='xxx' node scripts/hash-password.mjs
 import { hashPassword } from '../worker/src/auth.js';
 
-const fromArgs = process.argv.slice(2).join(' ').trim();
+const hashOnly = process.argv.includes('--hash-only');
+const fromArgs = process.argv.slice(2).filter((arg) => arg !== '--hash-only').join(' ').trim();
 const pw = fromArgs || process.env.ADMIN_PASSWORD || '';
 
 if (!pw) {
@@ -18,5 +19,8 @@ if (pw.length < 10) {
 }
 
 const hash = await hashPassword(pw);
-console.log('把下面这一行整体写入 Worker Secret ADMIN_PASSWORD_HASH：');
-console.log(hash);
+if (hashOnly) console.log(hash);
+else {
+  console.log('把下面这一行整体写入 Worker Secret ADMIN_PASSWORD_HASH：');
+  console.log(hash);
+}
