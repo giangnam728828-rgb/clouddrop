@@ -14,7 +14,7 @@ import {
   hashToken,
 } from './handlers/uploads.js';
 import { handleAdminDownload, handleDelete, handleList, handlePatchExpiry } from './handlers/files.js';
-import { handleCreate, handleList as handleShareList, handleRevoke } from './handlers/shares.js';
+import { handleCreate, handleList as handleShareList, handleRevoke, handleRotate } from './handlers/shares.js';
 import { handlePublicDownload, handlePublicShare } from './handlers/public.js';
 
 const CORS = {
@@ -269,6 +269,7 @@ const ROUTES = [
   { m: 'POST', re: /^\/api\/admin\/uploads\/([^/]+)\/complete$/, h: (r, e, c, g) => handleComplete(r, e, g[1]) },
   { m: 'POST', re: /^\/api\/admin\/uploads\/([^/]+)\/abort$/, h: (r, e, c, g) => handleAbort(e, g[1]) },
   { m: 'POST', re: /^\/api\/admin\/shares$/, h: (r, e) => handleCreate(r, e) },
+  { m: 'POST', re: /^\/api\/admin\/shares\/([^/]+)\/rotate$/, h: (r, e, c, g) => handleRotate(e, g[1]) },
   { m: 'GET', re: /^\/api\/admin\/shares$/, h: (r, e) => handleShareList(e) },
   { m: 'DELETE', re: /^\/api\/admin\/shares\/([^/]+)$/, h: (r, e, c, g) => handleRevoke(e, g[1]) },
   { m: 'GET', re: /^\/api\/public\/share\/([^/]+)$/, h: (r, e, c, g) => handlePublicShare(e, g[1]) },
