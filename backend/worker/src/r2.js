@@ -149,13 +149,13 @@ export async function listParts(env, key, uploadId) {
 
 export async function completeMultipart(env, key, uploadId, parts) {
   const body =
-    '<CompleteMultipartUpload>' +
+    '<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">' +
     parts
       .map(
         (p) =>
-          `<Part><PartNumber>${Number(p.partNumber)}</PartNumber><ETag>"${xmlEscape(
-            String(p.etag).replace(/^"|"$/g, ''),
-          )}"</ETag></Part>`,
+          `<Part><ETag>${xmlEscape(String(p.etag).replace(/^"|"$/g, ''))}</ETag><PartNumber>${Number(
+            p.partNumber,
+          )}</PartNumber></Part>`,
       )
       .join('') +
     '</CompleteMultipartUpload>';
