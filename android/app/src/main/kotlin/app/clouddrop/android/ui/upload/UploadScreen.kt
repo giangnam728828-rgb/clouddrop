@@ -178,6 +178,9 @@ class UploadViewModel(app: Application) : AndroidViewModel(app) {
                     collectionId = share.collectionId
                     shareUrl = share.url
                     shareToken = share.token
+                    if (collectionId != null && shareUrl != null) {
+                        AppGraph.settings.saveShareUrl(collectionId, shareUrl)
+                    }
                 }
 
                 val now = System.currentTimeMillis()
