@@ -66,16 +66,29 @@ jobs:
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace
 
-      - name: 校验 APK 版本、包名与签名
+      - name: 校验 APK 版本、包名与原签名证书
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
-          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -E "^package: name='app\\.clouddrop\\.android' versionCode='2' versionName='1\\.0\\.1'"
+
+          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='2' versionName='1.0.1'"
+
+          CERT="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d '[:space:]')"
+          EXPECTED_CERT="b085259eab8c7b993ff2ff010b561ff5ad2f3b31f427b26e413e5553d73c62a4"
+          if [ "$CERT" != "$EXPECTED_CERT" ]; then
+            echo "::error::Release APK 签名证书与 v1.0.0 不一致，禁止发布"
+            echo "Expected certificate fingerprint: $EXPECTED_CERT"
+            echo "Actual certificate fingerprint: $CERT"
+            exit 1
+          fi
+
+          echo "Application ID, versionCode, versionName and signing certificate verified."
           sha256sum "$APK"
-          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | grep 'Signer #1 certificate SHA-256 digest'
 
       - name: 上传签名 Release APK
         uses: actions/upload-artifact@v4
