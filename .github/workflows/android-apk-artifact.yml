@@ -1,0 +1,101 @@
+name: Android 1.0.2 Signed APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/android-apk-artifact.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clouddrop-android-apk-artifact
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 测试并上传 1.0.2 正式签名 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: 配置 Gradle 缓存
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 安装 Android SDK 组件
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+
+      - name: 还原既有签名证书
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?缺少 KEYSTORE_BASE64}"
+          : "${KEYSTORE_PASSWORD:?缺少 KEYSTORE_PASSWORD}"
+          : "${KEY_ALIAS:?缺少 KEY_ALIAS}"
+          : "${KEY_PASSWORD:?缺少 KEY_PASSWORD}"
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/clouddrop-release.jks"
+          test -s "$RUNNER_TEMP/clouddrop-release.jks"
+          chmod 600 "$RUNNER_TEMP/clouddrop-release.jks"
+
+      - name: 单元测试并构建正式 APK
+        working-directory: android
+        env:
+          CLOUDDROP_KEYSTORE: ${{ runner.temp }}/clouddrop-release.jks
+          CLOUDDROP_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          CLOUDDROP_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          CLOUDDROP_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace
+
+      - name: 核对包名、版本和原签名证书
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
+          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='3' versionName='1.0.2'"
+          CERT="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d '[:space:]')"
+          EXPECTED_CERT="b085259eab8c7b993ff2ff010b561ff5ad2f3b31f427b26e413e5553d73c62a4"
+          test "$CERT" = "$EXPECTED_CERT" || {
+            echo "::error::Release APK 签名证书与 v1.0.0 不一致，禁止上传"
+            exit 1
+          }
+          sha256sum "$APK"
+          echo "APK version and original signing certificate verified."
+
+      - name: 上传 1.0.2 正式签名 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: clouddrop-release-apk-1.0.2
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: 上传测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clouddrop-1.0.2-unit-test-report
+          path: android/app/build/reports/tests/
+          retention-days: 7
+          if-no-files-found: ignore
