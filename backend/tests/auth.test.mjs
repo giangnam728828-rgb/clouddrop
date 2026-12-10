@@ -7,7 +7,7 @@ const env = { SESSION_SECRET: 'test-secret-do-not-use-in-prod', IP_HASH_SALT: 's
 
 test('密码：PBKDF2 哈希可校验，错误密码被拒', async () => {
   const stored = await hashPassword('S3cret!密码');
-  assert.match(stored, /^pbkdf2\$sha256\$210000\$/);
+  assert.match(stored, /^pbkdf2\$sha256\$100000\$/);
   assert.equal(await verifyPassword('S3cret!密码', stored), true);
   assert.equal(await verifyPassword('wrong', stored), false);
   assert.equal(await verifyPassword('', stored), false);
@@ -22,7 +22,7 @@ test('密码：每次加盐不同，结果不同', async () => {
 });
 
 test('密码：格式损坏时安全失败', async () => {
-  for (const bad of ['', 'plain', 'pbkdf2$sha256$x$y$z', 'pbkdf2$sha1$210000$AA$BB', null, undefined]) {
+  for (const bad of ['', 'plain', 'pbkdf2$sha256$x$y$z', 'pbkdf2$sha1$100000$AA$BB', null, undefined]) {
     assert.equal(await verifyPassword('whatever', bad), false);
   }
 });

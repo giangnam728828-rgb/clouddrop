@@ -2,7 +2,9 @@
 import { b64url, b64urlDecode, fail, sha256hex, timingSafeEqual } from './util.js';
 
 const enc = new TextEncoder();
-export const DEFAULT_ITERATIONS = 210000;
+// Cloudflare Workers 的 WebCrypto 实现把 PBKDF2 迭代次数硬上限压到 100000，
+// 超过会抛 OperationError（Node 上无此限制）。因此生产默认值取 100000。
+export const DEFAULT_ITERATIONS = 100000;
 
 async function pbkdf2(password, salt, iterations) {
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
