@@ -32,11 +32,35 @@ LOGIN_MAX_FAILURES = "5"
 LOGIN_WINDOW_SECONDS = "900"
 STALE_UPLOAD_HOURS = "24"
 
-# !! 本地开发专用：1 = 用 R2 绑定模拟分片上传（真实字节流，但存储在本机）。
-# !! 生产环境必须保持 "0"，否则上传授权会走 Worker 而不是 R2。
+# Backblaze B2 S3-compatible storage. Endpoint host and SigV4 region must match.
+B2_ENDPOINT = "https://s3.us-east-005.backblazeb2.com"
+B2_REGION = "us-east-005"
+B2_BUCKET_NAME = "clouddrop-files"
+
+# Production uploads go directly to B2 using presigned URLs.
 DEV_LOCAL_R2 = "0"
 
-# ---- 以下全部通过 `wrangler secret put` 设置，禁止写进本文件 ----
-# R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY
-# ADMIN_PASSWORD_HASH / SESSION_SECRET / IP_HASH_SALT
-# R2_BUCKET_NAME（可选，默认 clouddrop-files）
+# Local-only R2 emulator binding. Used only by "npm run dev".
+[env.local.vars]
+APP_VERSION = "1.0.0"
+PUBLIC_SHARE_BASE_URL = "http://127.0.0.1:8787"
+UPLOAD_URL_TTL_SECONDS = "900"
+DOWNLOAD_URL_TTL_SECONDS = "3600"
+SESSION_TTL_SECONDS = "2592000"
+LOGIN_MAX_FAILURES = "5"
+LOGIN_WINDOW_SECONDS = "900"
+STALE_UPLOAD_HOURS = "24"
+DEV_LOCAL_R2 = "1"
+
+[[env.local.d1_databases]]
+binding = "DB"
+database_name = "clouddrop"
+database_id = "1ea0aee2-d44d-43cf-ba20-e6e3e80be7f2"
+migrations_dir = "migrations"
+
+[[env.local.r2_buckets]]
+binding = "BUCKET"
+bucket_name = "clouddrop-local"
+
+# Worker Secrets: B2_ACCESS_KEY_ID / B2_SECRET_ACCESS_KEY /
+# ADMIN_PASSWORD_HASH / SESSION_SECRET / IP_HASH_SALT (never commit values).
