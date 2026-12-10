@@ -245,7 +245,7 @@ fun SettingsScreen(vm: SettingsViewModel) {
 
         SectionCard(title = "关于") {
             MetaRow("应用", "CloudDrop")
-            MetaRow("版本", "1.0.4" + if (state.version.isBlank()) "" else "（服务端 ${state.version}）")
+            MetaRow("版本", "1.0.5" + if (state.version.isBlank()) "" else "（服务端 ${state.version}）")
             MetaRow("包名", "app.clouddrop.android")
             Text(
                 "CloudDrop 使用 Workers + D1 + Backblaze B2 + Pages；各服务有免费额度，超出额度可能收费。" +
