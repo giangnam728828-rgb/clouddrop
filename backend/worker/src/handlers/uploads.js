@@ -126,7 +126,7 @@ export async function handleInit(request, env) {
   } catch (e) {
     // 回滚配额预留
     await env.DB.prepare('DELETE FROM files WHERE id = ?1').bind(fileId).run();
-    return fail('R2_ERROR', `R2 建任务失败：${String(e.message || e).slice(0, 200)}`, 502);
+    return fail('R2_ERROR', `对象存储创建上传任务失败：${String(e.message || e).slice(0, 200)}`, 502);
   }
 
   await env.DB.prepare(
@@ -317,7 +317,7 @@ export async function handleComplete(request, env, sessionId) {
         normalized.map((p) => p.partNumber),
       );
     } else {
-      // 用 R2 的真实分片列表复核，避免客户端谎报
+      // 用 B2 的真实分片列表复核，避免客户端谎报
       const remote = await listParts(env, s.object_key, s.r2_upload_id);
       await countR2Op(env, 'a');
       const remoteMap = new Map(remote.map((p) => [p.partNumber, p]));
@@ -334,13 +334,13 @@ export async function handleComplete(request, env, sessionId) {
         sum += Number(r.size || 0);
       }
       if (missing.length || mismatch.length) {
-        return fail('PARTS_NOT_UPLOADED', 'R2 上找不到匹配的分片，请重传后再完成', 409, {
+        return fail('PARTS_NOT_UPLOADED', 'B2 上找不到匹配的分片，请重传后再完成', 409, {
           missingParts: missing.slice(0, 100),
           mismatchParts: mismatch.slice(0, 100),
         });
       }
       if (sum !== sizeBytes) {
-        return fail('REMOTE_SIZE_MISMATCH', 'R2 分片总字节与声明大小不一致', 409, {
+        return fail('REMOTE_SIZE_MISMATCH', 'B2 分片总字节与声明大小不一致', 409, {
           expectedSize: sizeBytes,
           remoteSize: sum,
         });
@@ -417,7 +417,7 @@ export async function handleAbort(env, sessionId) {
     if (local) await localDeleteAllParts(env, s.id);
     else if (s.status !== 'completed') await abortMultipart(env, s.object_key, s.r2_upload_id);
   } catch (e) {
-    // 中止失败也要让本地状态一致，R2 侧残留由清理任务兜底
+    // 中止失败也要让本地状态一致，B2 侧残留由清理任务兜底
     console.log(JSON.stringify({ note: 'abort_partial_failure', sessionId: s.id }));
   }
   const ts = now();
