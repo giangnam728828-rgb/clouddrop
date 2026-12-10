@@ -74,7 +74,7 @@ jobs:
           BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
           BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
-          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='5' versionName='1.0.5'"
+          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='6' versionName='1.0.5'"
           CERT="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d '[:space:]')"
           EXPECTED_CERT="b085259eab8c7b993ff2ff010b561ff5ad2f3b31f427b26e413e5553d73c62a4"
           test "$CERT" = "$EXPECTED_CERT" || {
