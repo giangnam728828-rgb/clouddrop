@@ -94,6 +94,46 @@ async function attachFiles(env, collectionId, fileIds) {
   return rows;
 }
 
+// POST /api/admin/shares/:id/rotate
+// 重新签发链接：只返回一次新的明文 token，数据库仍只保存哈希。
+// 管理员显式操作才会轮换；旧链接会立即失效。
+export async function handleRotate(env, collectionId) {
+  const col = await env.DB.prepare(
+    'SELECT id, title, expires_at FROM collections WHERE id = ?1',
+  ).bind(collectionId).first();
+  if (!col) return fail('SHARE_NOT_FOUND', '分享不存在', 404);
+
+  const ts = now();
+  if (col.expires_at !== null && col.expires_at !== undefined && col.expires_at <= ts) {
+    return fail('SHARE_EXPIRED', '该分享已过期，请先延长文件保存期限', 410);
+  }
+
+  const available = await env.DB.prepare(
+    "SELECT COUNT(*) AS c FROM files WHERE collection_id = ?1 AND status = 'ready' " +
+      'AND (expires_at IS NULL OR expires_at > ?2)',
+  ).bind(collectionId, ts).first();
+  if (Number(available?.c || 0) === 0) {
+    return fail('SHARE_EMPTY', '分享中没有仍然有效的文件', 410);
+  }
+
+  const token = randomToken(32);
+  const tokenHash = await hashToken(token);
+  await env.DB.prepare(
+    "UPDATE collections SET share_token_hash = ?2, revoked_at = NULL, status = 'active' WHERE id = ?1",
+  ).bind(collectionId, tokenHash).run();
+
+  return ok({
+    share: {
+      id: collectionId,
+      token,
+      url: shareUrl(env, token),
+      title: col.title ?? null,
+      expiresAt: col.expires_at ?? null,
+      rotatedAt: ts,
+    },
+  });
+}
+
 // GET /api/admin/shares
 export async function handleList(env) {
   const rows = await env.DB.prepare(
