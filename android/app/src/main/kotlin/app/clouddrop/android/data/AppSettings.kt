@@ -21,6 +21,19 @@ class AppSettings(context: Context) {
             prefs.edit().putString(KEY_BASE_URL, normalize(value)).apply()
         }
 
+    /** 分享链接是 bearer capability：本机单独保存，不随上传任务历史清理。 */
+    fun saveShareUrl(collectionId: String, url: String) {
+        if (collectionId.isBlank() || url.isBlank()) return
+        prefs.edit().putString(KEY_SHARE_URL_PREFIX + collectionId, url).apply()
+    }
+
+    fun getShareUrl(collectionId: String): String? =
+        prefs.getString(KEY_SHARE_URL_PREFIX + collectionId, null)
+
+    fun removeShareUrl(collectionId: String) {
+        prefs.edit().remove(KEY_SHARE_URL_PREFIX + collectionId).apply()
+    }
+
     var lastExpiryChoice: String
         get() = prefs.getString(KEY_EXPIRY, "7d") ?: "7d"
         set(value) {
@@ -41,6 +54,7 @@ class AppSettings(context: Context) {
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_EXPIRY = "last_expiry"
         private const val KEY_PARALLEL = "parallel_parts"
+        private const val KEY_SHARE_URL_PREFIX = "share_url_"
 
         fun normalize(url: String): String {
             var v = url.trim()
