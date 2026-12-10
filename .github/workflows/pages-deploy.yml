@@ -36,8 +36,9 @@ jobs:
           API_BASE="$(node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const source = fs.readFileSync('src/assets/config.js', 'utf8');
-          const match = source.match(/window\\.CLOUDDROP_API_BASE\\s*=\\s*["']([^"']+)["']/);
-          if (!match) throw new Error('src/assets/config.js 中未找到 CLOUDDROP_API_BASE');
+          const line = source.split(/\r?\n/).find((item) => item.trim().startsWith('window.CLOUDDROP_API_BASE'));
+          const match = line?.match(/^window\.CLOUDDROP_API_BASE\s*=\s*["']([^"']+)["'];?$/);
+          if (!match) throw new Error('src/assets/config.js 中未找到有效的 CLOUDDROP_API_BASE');
           const url = new URL(match[1]);
           if (url.protocol !== 'https:' || url.hostname !== 'clouddrop-api.2127795416.workers.dev' || !['', '/'].includes(url.pathname)) {
             throw new Error('API 地址不是已确认的 CloudDrop 生产 Worker 地址');
@@ -61,7 +62,13 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
-          grep -F "window.CLOUDDROP_API_BASE = \\"$API_BASE\\";" dist/assets/config.js
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const built = fs.readFileSync('dist/assets/config.js', 'utf8');
+          const expected = `window.CLOUDDROP_API_BASE = "${process.env.API_BASE}";`;
+          if (!built.includes(expected)) throw new Error('构建产物中的 API 地址与已验证地址不一致');
+          console.log('Built Pages API config verified.');
+          NODE
 
       - name: 检查 Pages 项目（存在则复用，不存在才创建）
         env:
@@ -123,7 +130,12 @@ jobs:
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 https://clouddrop.pages.dev/ > "$RUNNER_TEMP/pages-home.html"
           grep -q 'CloudDrop' "$RUNNER_TEMP/pages-home.html"
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 https://clouddrop.pages.dev/assets/config.js > "$RUNNER_TEMP/pages-config.js"
-          grep -F "window.CLOUDDROP_API_BASE = \\"$API_BASE\\";" "$RUNNER_TEMP/pages-config.js"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const served = fs.readFileSync(process.env.RUNNER_TEMP + '/pages-config.js', 'utf8');
+          const expected = `window.CLOUDDROP_API_BASE = "${process.env.API_BASE}";`;
+          if (!served.includes(expected)) throw new Error('线上 Pages API 配置不匹配');
+          NODE
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 https://clouddrop.pages.dev/s/smoke-check-not-a-real-token > "$RUNNER_TEMP/pages-share-route.html"
           grep -q '/assets/share.js' "$RUNNER_TEMP/pages-share-route.html"
           echo "Pages production smoke checks passed."
