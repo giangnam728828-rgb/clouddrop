@@ -45,7 +45,13 @@ Cloudflare Token 至少需要覆盖当前账号的 Workers Scripts 编辑、D1 �
 
 管理员密码请作为 GitHub Secret `ADMIN_PASSWORD` 保存（建议至少 16 位）。部署 Workflow 会在 GitHub 临时运行器中调用密码哈希脚本，并只把 PBKDF2 哈希写入 Worker Secret `ADMIN_PASSWORD_HASH`；明文不会写进仓库，也不会发送给 Worker。
 
-另生成两条互不相同的随机值，分别填入 `SESSION_SECRET` 和 `IP_HASH_SALT`。
+另生成两条互不相同的随机值，分别填入 `SESSION_SECRET` 和 `IP_HASH_SALT`。在有 OpenSSL 的电脑或 Termux 终端中分别运行一次下面的命令，每次使用不同输出：
+
+```bash
+openssl rand -base64 48
+```
+
+如果没有终端，可用可信密码管理器生成两条不同的高强度随机密码。
 
 GitHub Actions 会将这五项 Worker 运行时密钥通过 Wrangler Secret Bulk 安全注入 Worker，不会提交到 Git 仓库。
 
