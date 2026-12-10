@@ -1,5 +1,4 @@
-# Cloudflare Pages 路由回退：/s/<token> 由 s.html 处理
-# 将 token 同时放入 query，避免静态重写后 pathname 变成 /s.html 时丢失密钥。
+# /s/:token 优先由 functions/s/[token].js 处理；本条仅作为静态兜底。
 /s/*  /s.html  200
 
 # 静态资源缓存
