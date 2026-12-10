@@ -39,15 +39,21 @@ async function handleHealth(env) {
   } catch {
     db = 'error';
   }
-  const r2 = env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY ? 'configured' : 'missing';
+  const localMode = isLocalMode(env);
+  const storageStatus = localMode
+    ? 'local'
+    : env.B2_ENDPOINT && env.B2_REGION && env.B2_BUCKET_NAME && env.B2_ACCESS_KEY_ID && env.B2_SECRET_ACCESS_KEY
+      ? 'configured'
+      : 'missing';
   return json({
     ok: db === 'ok',
     service: 'clouddrop-api',
     version: env.APP_VERSION || '1.0.0',
     time: Date.now(),
     db,
-    r2,
-    localMode: isLocalMode(env),
+    r2: storageStatus === 'local' ? 'configured' : storageStatus,
+    storage: { provider: localMode ? 'local-r2-emulator' : 'backblaze-b2', status: storageStatus },
+    localMode,
   });
 }
 
