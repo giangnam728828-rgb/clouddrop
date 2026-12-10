@@ -120,9 +120,16 @@ class UploadDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_V
 
     @Synchronized
     fun pendingCount(): Int {
+        val statuses = arrayOf(
+            UploadTask.STATUS_QUEUED,
+            UploadTask.STATUS_UPLOADING,
+            UploadTask.STATUS_PAUSED,
+            UploadTask.STATUS_FAILED,
+        )
+        val placeholders = SqlParameterPlaceholders.inClause(statuses.size)
         readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM tasks WHERE status IN (?,?,?)",
-            arrayOf(UploadTask.STATUS_QUEUED, UploadTask.STATUS_UPLOADING, UploadTask.STATUS_PAUSED, UploadTask.STATUS_FAILED),
+            "SELECT COUNT(*) FROM tasks WHERE status IN ($placeholders)",
+            statuses,
         ).use { c ->
             return if (c.moveToFirst()) c.getInt(0) else 0
         }

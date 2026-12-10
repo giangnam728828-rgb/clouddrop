@@ -76,7 +76,7 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
 
           BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
-          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='2' versionName='1.0.1'"
+          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='3' versionName='1.0.2'"
 
           CERT="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d '[:space:]')"
           EXPECTED_CERT="b085259eab8c7b993ff2ff010b561ff5ad2f3b31f427b26e413e5553d73c62a4"
@@ -90,10 +90,47 @@ jobs:
           echo "Application ID, versionCode, versionName and signing certificate verified."
           sha256sum "$APK"
 
+      - name: Android 16 模拟器启动冒烟测试（正式签名 APK）
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            APK="android/app/build/outputs/apk/release/app-release.apk"
+            adb install -r "$APK"
+            adb shell pm grant app.clouddrop.android android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+            adb logcat -c
+            adb shell am force-stop app.clouddrop.android
+            adb shell am start -W -n app.clouddrop.android/.MainActivity
+            sleep 12
+            mkdir -p "$RUNNER_TEMP/clouddrop-smoke"
+            adb logcat -d -v time > "$RUNNER_TEMP/clouddrop-smoke/logcat.txt"
+            PID="$(adb shell pidof app.clouddrop.android | tr -d '\r' | xargs)"
+            if [ -z "$PID" ]; then
+              echo "::error::CloudDrop main process exited after launch"
+              grep -n -A30 -B8 'FATAL EXCEPTION\|AndroidRuntime' "$RUNNER_TEMP/clouddrop-smoke/logcat.txt" | tail -100 || true
+              exit 1
+            fi
+            echo "Android 16 startup smoke passed; process PID: $PID"
+
+      - name: 上传 Android 16 启动日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clouddrop-android16-startup-logcat
+          path: ${{ runner.temp }}/clouddrop-smoke/logcat.txt
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: 上传签名 Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: clouddrop-release-apk-1.0.1
+          name: clouddrop-release-apk-1.0.2
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 90
           if-no-files-found: error
