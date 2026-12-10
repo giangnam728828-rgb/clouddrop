@@ -355,7 +355,7 @@ class ApiClient(private val settings: AppSettings, private val secureStore: Secu
 
             val headerEtag = response.header("ETag")
                 ?.trim()
-                ?.removeSurrounding("\\\"")
+                ?.removeSurrounding("\"")
                 ?.takeIf { it.isNotBlank() }
             headerEtag ?: runCatching {
                 JSONObject(text).optString("etag").takeIf { it.isNotBlank() }
