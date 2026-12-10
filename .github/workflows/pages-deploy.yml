@@ -145,10 +145,10 @@ jobs:
           }
           const subdomain = String(project.subdomain).trim().toLowerCase();
           const hostname = subdomain.endsWith('.pages.dev') ? subdomain : `${subdomain}.pages.dev`;
-          if (!/^[a-z0-9.-]+\\.pages\\.dev$/.test(hostname)) throw new Error('Pages subdomain 格式异常，拒绝使用');
+          if (!/^[a-z0-9.-]+\.pages\.dev$/.test(hostname)) throw new Error('Pages subdomain 格式异常，拒绝使用');
           const baseUrl = `https://${hostname}`;
           const fs = await import('node:fs');
-          fs.appendFileSync(process.env.GITHUB_ENV, `PAGES_HOSTNAME=${hostname}\\nPAGES_BASE_URL=${baseUrl}\\n`);
+          fs.appendFileSync(process.env.GITHUB_ENV, `PAGES_HOSTNAME=${hostname}\nPAGES_BASE_URL=${baseUrl}\n`);
           console.log(`Pages production host: ${hostname}`);
           NODE
 
