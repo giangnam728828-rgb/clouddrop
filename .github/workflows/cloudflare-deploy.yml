@@ -132,6 +132,9 @@ jobs:
         run: |
           echo '### Cloudflare 部署完成' >> "$GITHUB_STEP_SUMMARY"
           echo '- Worker：`clouddrop-api`' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Pages：`clouddrop.pages.dev`' >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "${{ vars.CLOUDDROP_API_BASE }}" ]; then
+            echo '- Pages：`https://clouddrop.pages.dev`' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '- Pages：本次未部署；设置仓库变量 `CLOUDDROP_API_BASE` 后再启用 Pages 部署' >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo '- B2 凭据与管理员密钥已从 GitHub Secrets 注入 Worker（不会写入仓库）' >> "$GITHUB_STEP_SUMMARY"
-          if [ -z "${{ vars.CLOUDDROP_API_BASE }}" ]; then echo '- Pages 未部署：请先设置仓库变量 `CLOUDDROP_API_BASE`' >> "$GITHUB_STEP_SUMMARY"; fi
