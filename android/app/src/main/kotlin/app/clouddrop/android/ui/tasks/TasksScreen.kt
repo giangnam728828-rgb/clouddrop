@@ -110,6 +110,14 @@ class TasksViewModel(app: android.app.Application) : androidx.lifecycle.AndroidV
         refresh()
     }
 
+    fun deleteRecord(id: String) {
+        viewModelScope.launch {
+            // 仅清理本机任务历史，不触碰已上传的云端文件或分享链接。
+            AppGraph.db.deleteTask(id)
+            refresh()
+        }
+    }
+
     fun clearFinished() {
         viewModelScope.launch {
             AppGraph.db.clearFinished()
@@ -220,6 +228,18 @@ fun TasksScreen(
                             } else {
                                 Text("分享链接未记录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            OutlinedButton(
+                                onClick = { vm.deleteRecord(task.id) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text("删除任务记录")
+                            }
+                            Text(
+                                "只删除这条本机任务历史，不会删除已上传的云端文件或分享链接。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         UploadTask.STATUS_FAILED -> {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
