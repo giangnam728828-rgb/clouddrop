@@ -459,23 +459,32 @@ private fun FileCard(
                 Text(if (deleting) "删除中…" else "删除", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
             }
         }
-        if (shareUrl == null && file.collectionId != null) {
+        if (file.collectionId != null) {
             OutlinedButton(
                 onClick = onRestoreShare,
                 enabled = !restoringShare,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
             ) {
-                Text(if (restoringShare) "正在恢复…" else if (file.collectionRevoked) "重新启用分享" else "恢复分享链接")
+                Text(
+                    when {
+                        restoringShare -> "正在生成…"
+                        file.collectionRevoked -> "重新启用分享"
+                        shareUrl == null -> "恢复分享链接"
+                        else -> "重新生成分享链接"
+                    }
+                )
             }
         }
-        if (shareUrl == null) {
+        if (shareUrl == null || file.collectionId != null) {
+            val hint = when {
+                file.collectionId == null -> "该文件没有可用的分享集合。"
+                file.collectionRevoked -> "分享已撤销。重新启用会生成新链接，原链接将失效。"
+                shareUrl == null -> "本机没有保存这个分享链接。可恢复生成新链接，文件无需重新上传。"
+                else -> "需要更换链接时可重新生成；新链接生成后，旧链接将立即失效。"
+            }
             Text(
-                when {
-                    file.collectionId == null -> "该文件没有可用的分享集合。"
-                    file.collectionRevoked -> "分享已撤销。重新启用会生成新链接，原链接将失效。"
-                    else -> "本机没有保存这个分享链接。可恢复生成一个新链接，文件无需重新上传；新链接会使旧链接失效。"
-                },
+                hint,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
