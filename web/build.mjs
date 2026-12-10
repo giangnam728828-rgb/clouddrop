@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 构建静态站：把 src/ 里的文件拷到 dist/，并把 zip.js 从 node_modules vendor 进去
 // （避免运行期依赖任何 CDN，零预算 + 可离线自托管）
-import { cp, mkdir, rm, readdir, stat } from 'node:fs/promises';
+import { cp, mkdir, rm, readdir, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
@@ -19,6 +19,12 @@ const ZIP_CANDIDATES = [
 await rm(dist, { recursive: true, force: true });
 await mkdir(path.join(dist, 'vendor'), { recursive: true });
 await cp(src, dist, { recursive: true });
+
+// 只有 /s/* 需要 Pages Function 注入路由密钥；其余静态资源继续走 CDN。
+await writeFile(
+  path.join(dist, '_routes.json'),
+  JSON.stringify({ version: 1, include: ['/s/*'], exclude: [] }, null, 2) + '\\n',
+);
 
 let vendored = false;
 for (const rel of ZIP_CANDIDATES) {
