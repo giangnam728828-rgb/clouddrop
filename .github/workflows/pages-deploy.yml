@@ -155,17 +155,47 @@ jobs:
       - name: 验证线上网页和配置
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 "$PAGES_BASE_URL/" > "$RUNNER_TEMP/pages-home.html"
-          grep -q 'CloudDrop' "$RUNNER_TEMP/pages-home.html"
-          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 "$PAGES_BASE_URL/assets/config.js" > "$RUNNER_TEMP/pages-config.js"
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          const served = fs.readFileSync(process.env.RUNNER_TEMP + '/pages-config.js', 'utf8');
-          const expected = `window.CLOUDDROP_API_BASE = "${process.env.API_BASE}";`;
-          if (!served.includes(expected)) throw new Error('线上 Pages API 配置不匹配');
-          NODE
-          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 "$PAGES_BASE_URL/s/smoke-check-not-a-real-token" > "$RUNNER_TEMP/pages-share-route.html"
-          grep -q '/assets/share.js' "$RUNNER_TEMP/pages-share-route.html"
+
+          fetch_checked() {
+            local label="$1"
+            local url="$2"
+            local output="$3"
+            local status=""
+            for attempt in 1 2 3 4 5 6 7 8 9 10; do
+              status="$(curl --connect-timeout 10 --max-time 30 --silent --show-error --output "$output" --write-out '%{http_code}' "$url" || true)"
+              if [ "$status" = "200" ]; then
+                echo "$label HTTP 200"
+                return 0
+              fi
+              echo "$label attempt $attempt returned HTTP ${status:-000}; retrying..."
+              sleep 5
+            done
+            echo "::error::$label failed after retries (last HTTP ${status:-000})"
+            if [ -f "$output" ]; then head -c 600 "$output" || true; fi
+            return 1
+          }
+
+          fetch_checked "Pages homepage" "$PAGES_BASE_URL/" "$RUNNER_TEMP/pages-home.html"
+          if ! grep -q 'CloudDrop' "$RUNNER_TEMP/pages-home.html"; then
+            echo "::error::Pages homepage returned 200 but did not contain the expected brand text"
+            head -c 600 "$RUNNER_TEMP/pages-home.html"
+            exit 1
+          fi
+
+          fetch_checked "Pages API config" "$PAGES_BASE_URL/assets/config.js" "$RUNNER_TEMP/pages-config.js"
+          if ! grep -Fq "window.CLOUDDROP_API_BASE = \"$API_BASE\";" "$RUNNER_TEMP/pages-config.js"; then
+            echo "::error::Pages API config content mismatch"
+            cat "$RUNNER_TEMP/pages-config.js"
+            exit 1
+          fi
+
+          fetch_checked "Pages share route" "$PAGES_BASE_URL/s/smoke-check-not-a-real-token" "$RUNNER_TEMP/pages-share-route.html"
+          if ! grep -q '/assets/share.js' "$RUNNER_TEMP/pages-share-route.html"; then
+            echo "::error::Pages share route returned 200 but did not load the share client"
+            head -c 800 "$RUNNER_TEMP/pages-share-route.html"
+            exit 1
+          fi
+
           echo "Pages production smoke checks passed: $PAGES_BASE_URL"
 
       - name: 部署摘要
