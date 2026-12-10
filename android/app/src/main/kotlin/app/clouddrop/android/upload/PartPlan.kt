@@ -32,7 +32,7 @@ object PartPlan {
 
         if (totalParts > maxParts) {
             val raw = ceilDiv(sizeBytes, maxParts.toLong())
-            partSize = ceilDiv(raw, step) * step
+            partSize = ceilDiv(raw.toLong(), step) * step
             if (partSize < minPartSize) partSize = minPartSize
             if (partSize > maxPartSize) partSize = maxPartSize
             totalParts = ceilDiv(sizeBytes, partSize)
