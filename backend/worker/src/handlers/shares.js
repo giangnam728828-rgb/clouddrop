@@ -134,6 +134,51 @@ export async function handleRotate(env, collectionId) {
   });
 }
 
+// POST /api/admin/files/:id/share/restore
+// 从仍存在的云端文件恢复分享。若原集合还存在就轮换密钥；
+// 若集合记录已丢失（files.collection_id 被外键置空），则为该文件新建集合。
+export async function handleRestoreFileShare(env, fileId) {
+  const file = await env.DB.prepare(
+    'SELECT id, original_name, collection_id, expires_at, status FROM files WHERE id = ?1',
+  ).bind(fileId).first();
+  if (!file) return fail('FILE_NOT_FOUND', '云端文件不存在或已删除', 404);
+  if (file.status !== 'ready') return fail('FILE_NOT_READY', '文件尚未上传完成，暂时不能创建分享链接', 409);
+
+  if (file.collection_id) {
+    const existing = await env.DB.prepare('SELECT id FROM collections WHERE id = ?1')
+      .bind(file.collection_id).first();
+    if (existing) return handleRotate(env, file.collection_id);
+  }
+
+  const ts = now();
+  if (file.expires_at !== null && file.expires_at !== undefined && file.expires_at <= ts) {
+    return fail('FILE_EXPIRED', '文件已过期，请先调整保存期限', 410);
+  }
+
+  const collectionId = randomId('col_');
+  const token = randomToken(32);
+  const tokenHash = await hashToken(token);
+  await env.DB.prepare(
+    "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
+      "VALUES (?1, ?2, ?3, ?4, ?5, NULL, 'active')",
+  ).bind(collectionId, tokenHash, file.original_name, ts, file.expires_at ?? null).run();
+
+  await env.DB.prepare('UPDATE files SET collection_id = ?2 WHERE id = ?1')
+    .bind(file.id, collectionId).run();
+
+  return ok({
+    share: {
+      id: collectionId,
+      token,
+      url: shareUrl(env, token),
+      title: file.original_name,
+      expiresAt: file.expires_at ?? null,
+      restored: true,
+      rotatedAt: ts,
+    },
+  });
+}
+
 // GET /api/admin/shares
 export async function handleList(env) {
   const rows = await env.DB.prepare(
