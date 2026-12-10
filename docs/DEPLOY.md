@@ -1,256 +1,108 @@
-# CloudDrop 部署说明（Cloudflare 免费额度）
+# CloudDrop 部署说明（Cloudflare Workers + D1 + Backblaze B2）
 
-> 全程零预算。所有命令在 Cloudflare 控制台或本机终端执行，无需信用卡（R2 开通可能需要验证支付方式，
-> 但免费额度内的用量不会产生费用）。
+本项目使用 Cloudflare Workers 运行 API、D1 保存元数据、Backblaze B2 保存文件、Cloudflare Pages 提供分享网页。生产环境不需要 Cloudflare R2，也不需要为 Cloudflare R2 绑定付款方式。
 
----
+## 1. 已写入项目的非敏感配置
 
-## 0. 你需要准备
+当前项目已预填：
+- D1 数据库：`clouddrop`
+- D1 Database ID：`1ea0aee2-d44d-43cf-ba20-e6e3e80be7f2`
+- B2 S3 Endpoint：`https://s3.us-east-005.backblazeb2.com`
+- B2 Region（SigV4）：`us-east-005`
+- B2 Bucket：`clouddrop-files`
 
-| 项目 | 说明 |
+Endpoint 和 Region 必须属于同一个 Backblaze 区域。代码使用 S3 path-style 地址：`https://s3.us-east-005.backblazeb2.com/clouddrop-files/<object-key>`。
+
+## 2. Backblaze B2 准备
+
+1. Bucket `clouddrop-files` 保持 **Private**，不要开启公开访问。
+2. 创建一个仅对此 Bucket 有 **Read and Write** 权限的 Application Key。
+3. 保存 Key ID 和 Application Key（Secret）。它们只放进 GitHub Secrets，不写进仓库，也不要发到聊天里。
+4. 分享网页使用浏览器 Range GET 下载并本地打包 ZIP，因此需要给 Bucket 配置 S3-compatible CORS：
+   - Allowed Origin：`https://clouddrop.pages.dev`
+   - Allowed Methods：`GET`、`HEAD`
+   - Allowed Headers：`*`
+   - Expose Headers：`ETag`、`Content-Length`、`Content-Range`、`Accept-Ranges`
+   - Max Age：`3600`
+   
+   CORS 不会让 Private Bucket 变成公开桶；实际下载仍通过短时效预签名 URL 授权。Android 原生直传不依赖浏览器 CORS。
+
+## 3. GitHub Actions Secrets
+
+进入仓库 **Settings → Secrets and variables → Actions → New repository secret**，添加：
+
+| Secret 名称 | 内容 |
 |---|---|
-| Cloudflare 账号 | 免费账号即可 |
-| 一个 Workers 子域 | 首次部署 Worker 时自动分配，形如 `xxx.workers.dev` |
-| Node.js 18+ | 本地跑 wrangler |
-| 一个强密码 | 管理员密码，至少 16 位，**不要写进任何文件** |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare Account API Token |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare Account ID |
+| `B2_ACCESS_KEY_ID` | Backblaze Application Key ID |
+| `B2_SECRET_ACCESS_KEY` | Backblaze Application Key（Secret） |
+| `ADMIN_PASSWORD_HASH` | 管理员密码的 PBKDF2 哈希，不是明文密码 |
+| `SESSION_SECRET` | 独立随机密钥，至少 32 字节 |
+| `IP_HASH_SALT` | 另一条独立随机盐值 |
 
-安装 wrangler 并登录：
+Cloudflare Token 至少需要覆盖当前账号的 Workers Scripts 编辑、D1 编辑和 Pages 编辑权限。首次创建 Worker 时若遇到权限错误，再按 Cloudflare 提示补足首次创建所需的 Worker 权限。生产部署不需要 R2 权限。
 
-```bash
-npm install -g wrangler
-wrangler login
-```
-
----
-
-## 1. 创建 R2 存储桶（保持私有）
+管理员密码哈希可在本地 `backend` 目录生成：
 
 ```bash
-wrangler r2 bucket create clouddrop-files
-```
-
-**不要**开启公开访问（Public Access）。CloudDrop 只用预签名 URL 访问对象。
-
-### 1.1 给浏览器下载配 CORS（网页分享页必需）
-
-网页端用 `fetch` 读 R2 做 ZIP64 流式打包，必须允许 Pages 域名跨域：
-
-```bash
-cat > r2-cors.json <<'JSON'
-[
-  {
-    "AllowedOrigins": ["https://clouddrop.pages.dev"],
-    "AllowedMethods": ["GET", "HEAD"],
-    "AllowedHeaders": ["*"],
-    "ExposeHeaders": ["Content-Length", "Content-Range", "Accept-Ranges", "ETag"],
-    "MaxAgeSeconds": 3600
-  }
-]
-JSON
-
-wrangler r2 bucket cors put clouddrop-files --file r2-cors.json
-```
-
-> 如果你用了自定义域名，把 `AllowedOrigins` 改成实际域名（可写多条）。
-> Android App 直传分片用的是预签名 PUT，**不经过浏览器**，不需要 CORS。
-
-### 1.2 创建 R2 API 令牌
-
-控制台 → R2 → **Manage R2 API Tokens** → Create API Token：
-
-- 权限：**Object Read & Write**
-- 资源：只选 `clouddrop-files` 这个桶（最小权限）
-- 记下三样东西：`Access Key ID`、`Secret Access Key`、`Account ID`
-
----
-
-## 2. 创建 D1 数据库
-
-```bash
-wrangler d1 create clouddrop
-```
-
-把输出里的 `database_id` 填进 `backend/wrangler.toml`：
-
-```toml
-[[d1_databases]]
-binding = "DB"
-database_name = "clouddrop"
-database_id = "这里换成你的 id"
-```
-
-执行建表：
-
-```bash
-cd backend
-wrangler d1 migrations apply clouddrop --remote
-```
-
----
-
-## 3. 设置 Worker Secrets（关键，绝不写进仓库）
-
-先生成管理员密码哈希：
-
-```bash
-cd backend
-ADMIN_PASSWORD='你的强密码' node scripts/hash-password.mjs
-```
-
-输出形如 `pbkdf2$sha256$210000$xxxx$yyyy`，然后逐条写入：
-
-```bash
-wrangler secret put ADMIN_PASSWORD_HASH     # 粘贴上面那行
-wrangler secret put SESSION_SECRET          # 随机 32+ 字节，可用 openssl rand -base64 48
-wrangler secret put IP_HASH_SALT            # 随机字符串，用于 IP 单向哈希
-wrangler secret put R2_ACCOUNT_ID
-wrangler secret put R2_ACCESS_KEY_ID
-wrangler secret put R2_SECRET_ACCESS_KEY
-wrangler secret put R2_BUCKET_NAME          # 可选，默认 clouddrop-files
-```
-
-生成随机值：
-
-```bash
-openssl rand -base64 48
-```
-
----
-
-## 4. 配置并部署 Worker
-
-编辑 `backend/wrangler.toml` 顶部的 `[vars]`：
-
-```toml
-PUBLIC_SHARE_BASE_URL = "https://clouddrop.pages.dev"   # 你的 Pages 地址
-MAX_ACTIVE_STORAGE_BYTES = ...  # 实际上额度存在 D1 的 settings 表，可用接口/ApP 调整
-```
-
-> `DEV_LOCAL_R2` 必须保持 `"0"`。它是本地开发用的开关，生产打开会让分片走 Worker，
-> 既违反"不经 Worker 转发大文件"的设计，也会吃掉 Workers 免费额度。
-
-```bash
-cd backend
-wrangler deploy
-```
-
-部署成功后会打印 Worker 地址，例如：
-
-```
-https://clouddrop-api.your-subdomain.workers.dev
-```
-
-自检：
-
-```bash
-curl https://clouddrop-api.your-subdomain.workers.dev/api/health
-# {"ok":true,"service":"clouddrop-api","db":"ok","r2":"configured","localMode":false,...}
-```
-
-`r2` 为 `configured` 才说明三个 R2 Secret 都到位了。
-
-### 4.1 首次登录测试
-
-```bash
-curl -X POST https://clouddrop-api.your-subdomain.workers.dev/api/admin/login \
-  -H 'content-type: application/json' \
-  -d '{"password":"你的强密码"}'
-```
-
-返回 `{"ok":true,"token":"v1.xxx.xxx",...}` 即部署成功。
-
----
-
-## 5. 部署分享页（Cloudflare Pages）
-
-1. 修改 `web/src/assets/config.js`，把 Worker 地址填进去：
-
-```js
-window.CLOUDDROP_API_BASE = "https://clouddrop-api.your-subdomain.workers.dev";
-```
-
-2. 构建并部署：
-
-```bash
-cd web
 npm install
-npm run build
-wrangler pages project create clouddrop --production-branch=main
-wrangler pages deploy dist --project-name=clouddrop --branch=main
+ADMIN_PASSWORD='你自己设置的强密码' node scripts/hash-password.mjs
 ```
 
-3. 打开 `https://clouddrop.pages.dev/s/<任意密钥>` 验证页面能正常显示错误提示（说明 API 已连通）。
+将脚本输出的哈希值填入 `ADMIN_PASSWORD_HASH`。不要把明文管理员密码放进 GitHub Secrets、代码或聊天。另生成两条互不相同的随机值，分别填入 `SESSION_SECRET` 和 `IP_HASH_SALT`。
 
-> `_redirects` 已包含 `/s/* → /s.html`，不需要额外路由配置。
+GitHub Actions 会将这五项 Worker 运行时密钥通过 Wrangler Secret Bulk 安全注入 Worker，不会提交到 Git 仓库。
 
----
+## 4. 首次部署 Worker 和 D1
 
-## 6. 定时清理
+1. 确认 Cloudflare 账号已启用 Workers，并设置了 `workers.dev` 子域。
+2. 确认上面的 GitHub Secrets 都已保存。
+3. 打开仓库 **Actions → Deploy Cloudflare → Run workflow**。
+4. 第一次先选择：
+   - Deploy Worker：开启
+   - Deploy Pages：关闭
+5. 运行后检查 D1 migration 和 Worker 部署步骤。成功后记录输出中的 Worker URL，格式类似 `https://clouddrop-api.<你的 workers.dev 子域>.workers.dev`。
 
-`wrangler.toml` 里已配置 `crons = ["17 3 * * *"]`（每天 UTC 03:17）。部署后自动生效。
-
-清理内容：过期文件（连同 R2 对象）、已撤销分享的文件、超过 24 小时未完成的上传会话、
-7 天前的已结束会话、空的分享集合、30 天前的登录记录、过期会话、90 天前的 R2 用量记录。
-
-永久保存的文件（`expires_at IS NULL`）**永远不会**被自动删除。
-
----
-
-## 7. GitHub Actions 部署（可选）
-
-在仓库 **Settings → Secrets and variables → Actions** 添加：
-
-| Secret | 内容 |
-|---|---|
-| `CLOUDFLARE_API_TOKEN` | 控制台创建的 API Token，权限：Workers Scripts:Edit、D1:Edit、Cloudflare Pages:Edit、R2:Edit |
-| `CLOUDFLARE_ACCOUNT_ID` | 账号 ID |
-
-然后手动触发 `Deploy Cloudflare` workflow，或在 `main` 分支推送 `backend/**`、`web/**` 的改动。
-
-> `cloudflare-deploy.yml` 里加了 `if: github.actor == github.repository_owner`，
-> 来自 Fork 的 PR 拿不到 Secret，也无法触发部署。
-
----
-
-## 8. 调整额度
-
-额度存在 D1 的 `settings` 表，默认：
-
-| key | 默认值 | 含义 |
-|---|---|---|
-| `max_active_storage_bytes` | 8589934592（8 GiB） | 活跃文件总大小上限 |
-| `max_file_size_bytes` | 5497558138880（5 TiB） | 单文件上限 |
-| `max_upload_parts` | 10000 | 单文件分片数上限 |
-| `r2_daily_class_a_alert` | 10000 | R2 Class A 每日告警阈值 |
-
-改额度（登录后拿 token）：
+检查：
 
 ```bash
-curl -X PATCH https://clouddrop-api.your-subdomain.workers.dev/api/admin/settings \
-  -H "authorization: Bearer <token>" -H 'content-type: application/json' \
-  -d '{"max_active_storage_bytes":5368709120}'
+curl https://<实际 Worker URL>/api/health
 ```
 
-App 的设置页也能看到当前占用和上限，但改额度请用上面的接口或直接更新 D1。
+应看到 `db: "ok"`、`r2: "configured"`、`storage.provider: "backblaze-b2"`、`storage.status: "configured"`。这里保留了旧版 API 的 `r2` 字段名以兼容旧客户端，它表示对象存储配置已就绪，不代表使用 Cloudflare R2。
 
----
+## 5. 部署 Pages 分享网页
 
-## 9. 账单保护的实际边界
+1. 在 Cloudflare Pages 中创建名为 `clouddrop` 的项目，Production branch 选 `main`。也可在本机用 Wrangler 创建：`npx wrangler pages project create clouddrop --production-branch=main`。
+2. 在 GitHub 仓库 **Settings → Secrets and variables → Actions → Variables** 新建变量：
+   - Name：`CLOUDDROP_API_BASE`
+   - Value：上一步部署得到的完整 Worker URL，例如 `https://clouddrop-api.<你的 workers.dev 子域>.workers.dev`
+3. 再次运行 **Actions → Deploy Cloudflare → Run workflow**，这次打开 Deploy Pages。Workflow 会把该变量写入网页配置后构建并部署。
 
-- 本项目**不会**自动升级付费计划，达到应用级上限时会返回 `STORAGE_QUOTA_EXCEEDED`。
-- 但 Cloudflare 的免费额度是**账户级**的：D1 行数、Workers 请求数超限后会被限流，
-  不会自动扣费；R2 超过 10GB 存储会按量计费（约 $0.015/GB-月）。
-- 想彻底避免扣费：在控制台把 R2 的用量告警打开，或不定时检查 `r2_usage` 表里的每日计数。
+## 6. Android APK 默认服务器地址
 
----
+目前 APK 源码中的默认地址仍是占位符。等 Worker URL 确定后，需要把同一个实际 URL 注入 Android 构建配置，再运行 Android Build / Release。不要在服务器 URL 尚未确定时猜测 workers.dev 子域。
 
-## 10. 常见问题
+## 7. 本地开发
 
-| 现象 | 原因与处理 |
-|---|---|
-| `/api/health` 返回 `r2: "missing"` | 三个 R2 Secret 没设置完，重新 `wrangler secret put` |
-| 网页能开、下载 403 | R2 CORS 没配对，或 `AllowedOrigins` 与 Pages 域名不一致 |
-| 打包 ZIP 报 `HttpReader` 错误 | 浏览器 fetch 被 CORS 拦截，检查 `ExposeHeaders` 是否包含 `Content-Range` |
-| App 上传返回 409 `STORAGE_QUOTA_EXCEEDED` | 额度不足，删文件或调大 `max_active_storage_bytes` |
-| 登录返回 429 | 15 分钟内失败 5 次，等一会儿或换 IP |
-| 部署后 `/api/dev/*` 返回 404 | 正常：本地开发接口在生产默认关闭 |
+生产环境不绑定 Cloudflare R2。为了让本地开发仍可使用 Wrangler 的本地 R2 模拟器，`wrangler.toml` 中单独设置了 `local` 环境；`npm run dev` 使用该环境。生产部署不使用这个本地绑定。
+
+## 8. 大文件传输和验证
+
+CloudDrop 的上传数据应由 Android 直接 PUT 到 B2 的预签名分片 URL，不经过 Worker 中转。Worker 负责签发 URL、核验 B2 分片清单、完成 multipart upload 并写入 D1。
+
+首次上线后必须用真实 B2 Bucket 做以下验证，不能只以本地模拟测试代替：
+- 小文件直传、下载和分享链接；
+- 大于一个分片大小的文件，验证多分片上传、断点续传、合并和下载；
+- 分享网页 ZIP64 打包，确认 CORS 暴露 Range/长度相关响应头；
+- 删除文件和过期清理，确认 B2 对象也被正确删除。
+
+注意：B2 Bucket 默认启用版本控制语义。通过 S3 DeleteObject 删除当前版本后，旧版本可能仍保留并继续占用存储；如果需要彻底回收空间，需按 Backblaze 的版本清理机制另行处理。
+
+## 9. 账单与安全边界
+
+- Bucket 保持 Private；不要把 Application Key 写入 Android APK，因为 APK 是可被反编译的客户端。
+- 只给 Application Key 授予此 Bucket 所需的对象读写权限。
+- 设置存储容量上限、监控 B2 用量，并确认超出免费额度后的价格；免费额度不等于永远零费用。
+- Cloudflare D1、Workers 和 Pages 与 B2 是独立服务，分别受各自套餐和用量限制。
