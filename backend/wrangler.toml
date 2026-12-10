@@ -3,17 +3,15 @@ main = "worker/src/index.js"
 compatibility_date = "2025-11-01"
 workers_dev = true
 
-# 部署前把 database_id 换成你自己的 D1 库 ID（wrangler d1 create clouddrop 会打印）
+# CloudDrop production D1 database
 [[d1_databases]]
 binding = "DB"
 database_name = "clouddrop"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "1ea0aee2-d44d-43cf-ba20-e6e3e80be7f2"
 migrations_dir = "migrations"
 
-# 部署前把 bucket_name 换成你自己的 R2 桶名（wrangler r2 bucket create clouddrop-files）
-[[r2_buckets]]
-binding = "BUCKET"
-bucket_name = "clouddrop-files"
+# Production files are stored in Backblaze B2 via its S3-compatible API.
+# No Cloudflare R2 resource or payment method is required.
 
 # 每天 03:17 (UTC) 清理过期文件 / 僵死上传 / 过期会话
 [triggers]
