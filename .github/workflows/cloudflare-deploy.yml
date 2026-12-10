@@ -47,12 +47,12 @@ jobs:
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           B2_KEY: ${{ secrets.B2_ACCESS_KEY_ID }}
           B2_SECRET: ${{ secrets.B2_SECRET_ACCESS_KEY }}
-          ADMIN_HASH: ${{ secrets.ADMIN_PASSWORD_HASH }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
           IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
         run: |
           set -euo pipefail
-          for name in CF_TOKEN CF_ACCOUNT B2_KEY B2_SECRET ADMIN_HASH SESSION_SECRET IP_HASH_SALT; do
+          for name in CF_TOKEN CF_ACCOUNT B2_KEY B2_SECRET ADMIN_PASSWORD SESSION_SECRET IP_HASH_SALT; do
             if [ -z "${!name:-}" ]; then
               echo "::error::缺少 GitHub Actions Secret：$name（请按 docs/DEPLOY.md 配置）"
               exit 1
@@ -91,11 +91,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           B2_ACCESS_KEY_ID: ${{ secrets.B2_ACCESS_KEY_ID }}
           B2_SECRET_ACCESS_KEY: ${{ secrets.B2_SECRET_ACCESS_KEY }}
-          ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
           IP_HASH_SALT: ${{ secrets.IP_HASH_SALT }}
         run: |
           set -euo pipefail
+          ADMIN_PASSWORD_HASH="$(node scripts/hash-password.mjs --hash-only)"
+          export ADMIN_PASSWORD_HASH
           node <<'NODE'
           const fs = require('node:fs');
           const names = ['B2_ACCESS_KEY_ID', 'B2_SECRET_ACCESS_KEY', 'ADMIN_PASSWORD_HASH', 'SESSION_SECRET', 'IP_HASH_SALT'];
