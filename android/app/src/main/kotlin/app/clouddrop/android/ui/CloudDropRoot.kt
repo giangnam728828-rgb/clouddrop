@@ -116,9 +116,13 @@ fun CloudDropRoot() {
                         onClick = {
                             if (currentRoute != item.route) {
                                 nav.navigate(item.route) {
+                                    // Bottom tabs are top-level destinations. Avoid restoring
+                                    // stale saved UI state from a previously selected tab.
+                                    popUpTo(nav.graph.startDestinationId) {
+                                        saveState = false
+                                    }
                                     launchSingleTop = true
-                                    popUpTo("home") { saveState = true }
-                                    restoreState = true
+                                    restoreState = false
                                 }
                             }
                         },
