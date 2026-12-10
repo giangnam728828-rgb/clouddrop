@@ -9,7 +9,7 @@
     "deploy": "wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply clouddrop --local",
     "db:migrate": "wrangler d1 migrations apply clouddrop --remote",
-    "test": "node --test tests/",
+    "test": "node --test tests/*.test.mjs",
     "hash-password": "node scripts/hash-password.mjs"
   },
   "devDependencies": {
