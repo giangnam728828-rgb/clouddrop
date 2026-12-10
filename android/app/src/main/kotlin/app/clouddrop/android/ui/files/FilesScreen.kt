@@ -199,32 +199,37 @@ class FilesViewModel : ViewModel() {
     }
 
     fun restoreShareLink(file: RemoteFile) {
-        val collectionId = file.collectionId ?: return
-        if (collectionId in _state.value.restoringShares) return
+        val fileId = file.id
+        if (fileId in _state.value.restoringShares) return
         viewModelScope.launch {
-            _state.update { it.copy(restoringShares = it.restoringShares + collectionId, error = null) }
+            _state.update { it.copy(restoringShares = it.restoringShares + fileId, error = null) }
             try {
                 AppGraph.api.refreshBaseUrl()
-                val share = AppGraph.api.rotateShare(collectionId)
+                val share = AppGraph.api.restoreFileShare(fileId)
                 val url = share.url ?: throw IllegalStateException("服务器没有返回新的分享链接")
+                val collectionId = share.collectionId
+                    ?: throw IllegalStateException("服务器没有返回分享集合 ID")
                 AppGraph.settings.saveShareUrl(collectionId, url)
                 AppGraph.db.updateShareForCollection(collectionId, url, share.token)
+                AppGraph.db.updateShareForFile(fileId, collectionId, url, share.token)
                 _state.update { current ->
-                    val memberFiles = current.files.map { file ->
-                        if (file.collectionId == collectionId) file.copy(collectionRevoked = false, collectionStatus = "active") else file
+                    val memberFiles = current.files.map { item ->
+                        if (item.id == fileId || (file.collectionId != null && item.collectionId == file.collectionId)) {
+                            item.copy(collectionId = collectionId, collectionRevoked = false, collectionStatus = "active")
+                        } else item
                     }
                     val memberIds = memberFiles.filter { it.collectionId == collectionId }.map { it.id }
                     current.copy(
                         files = memberFiles,
                         shareUrls = current.shareUrls + memberIds.associateWith { url },
-                        restoringShares = current.restoringShares - collectionId,
-                        message = "分享链接已恢复，旧链接已失效",
+                        restoringShares = current.restoringShares - fileId,
+                        message = "分享链接已恢复，新链接已经生成",
                     )
                 }
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
-                        restoringShares = it.restoringShares - collectionId,
+                        restoringShares = it.restoringShares - fileId,
                         error = e.message ?: "恢复分享链接失败",
                     )
                 }
@@ -346,7 +351,7 @@ fun FilesScreen(
                 FileCard(
                     file = file,
                     shareUrl = state.shareUrls[file.id].takeUnless { file.collectionRevoked },
-                    restoringShare = file.collectionId?.let { it in state.restoringShares } ?: false,
+                    restoringShare = file.id in state.restoringShares,
                     deleting = file.id in state.deletingIds,
                     selectionMode = state.selectionMode,
                     selected = state.selection.contains(file.id),
@@ -459,22 +464,21 @@ private fun FileCard(
                 Text(if (deleting) "删除中…" else "删除", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
             }
         }
-        if (file.collectionId != null) {
-            OutlinedButton(
-                onClick = onRestoreShare,
-                enabled = !restoringShare,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-            ) {
-                Text(
-                    when {
-                        restoringShare -> "正在生成…"
-                        file.collectionRevoked -> "重新启用分享"
-                        shareUrl == null -> "恢复分享链接"
-                        else -> "重新生成分享链接"
-                    }
-                )
-            }
+        OutlinedButton(
+            onClick = onRestoreShare,
+            enabled = !restoringShare,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+        ) {
+            Text(
+                when {
+                    restoringShare -> "正在生成…"
+                    file.collectionRevoked -> "重新启用分享"
+                    file.collectionId == null -> "创建分享链接"
+                    shareUrl == null -> "恢复分享链接"
+                    else -> "重新生成分享链接"
+                }
+            )
         }
         if (shareUrl == null || file.collectionId != null) {
             val hint = when {
