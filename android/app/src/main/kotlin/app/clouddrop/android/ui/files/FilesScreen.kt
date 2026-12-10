@@ -208,9 +208,14 @@ class FilesViewModel : ViewModel() {
                 val share = AppGraph.api.rotateShare(collectionId)
                 val url = share.url ?: throw IllegalStateException("服务器没有返回新的分享链接")
                 AppGraph.settings.saveShareUrl(collectionId, url)
+                AppGraph.db.updateShareForCollection(collectionId, url, share.token)
                 _state.update { current ->
-                    val memberIds = current.files.filter { it.collectionId == collectionId }.map { it.id }
+                    val memberFiles = current.files.map { file ->
+                        if (file.collectionId == collectionId) file.copy(collectionRevoked = false, collectionStatus = "active") else file
+                    }
+                    val memberIds = memberFiles.filter { it.collectionId == collectionId }.map { it.id }
                     current.copy(
+                        files = memberFiles,
                         shareUrls = current.shareUrls + memberIds.associateWith { url },
                         restoringShares = current.restoringShares - collectionId,
                         message = "分享链接已恢复，旧链接已失效",
@@ -245,6 +250,7 @@ class FilesViewModel : ViewModel() {
             try {
                 AppGraph.api.revokeShare(collectionId)
                 AppGraph.settings.removeShareUrl(collectionId)
+                AppGraph.db.updateShareForCollection(collectionId, null, null)
                 _state.update { current ->
                     val memberIds = current.files.filter { it.collectionId == collectionId }.map { it.id }
                     current.copy(
