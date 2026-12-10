@@ -1,4 +1,4 @@
-name: Deploy Cloudflare
+name: Deploy Cloudflare Worker
 
 on:
   workflow_dispatch:
@@ -7,27 +7,21 @@ on:
         description: '部署 Worker（含 D1 迁移）'
         type: boolean
         default: true
-      deploy_web:
-        description: '部署 Pages 分享页（需要先设置仓库变量 CLOUDDROP_API_BASE）'
-        type: boolean
-        default: false
   push:
     branches: [ main ]
     paths:
       - 'backend/**'
-      - 'web/**'
-      - '.github/workflows/cloudflare-deploy.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: cloudflare-deploy
+  group: cloudflare-worker-deploy
   cancel-in-progress: false
 
 jobs:
   deploy:
-    name: 部署 Workers / D1 / Pages
+    name: 部署 Workers / D1
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # 只允许仓库所有者的推送或手动触发；PR 一律不跑（Fork PR 也拿不到 Secret）
@@ -107,36 +101,9 @@ jobs:
           npx wrangler secret bulk /tmp/clouddrop-worker-secrets.json
           rm -f /tmp/clouddrop-worker-secrets.json
 
-      - name: 构建网页分享页
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy_web) || (github.event_name == 'push' && vars.CLOUDDROP_API_BASE != '') }}
-        working-directory: web
-        env:
-          API_BASE: ${{ vars.CLOUDDROP_API_BASE }}
-        run: |
-          set -euo pipefail
-          if [ -z "$API_BASE" ]; then
-            echo "::error::部署 Pages 前请在仓库 Variables 中设置 CLOUDDROP_API_BASE"
-            exit 1
-          fi
-          printf 'window.CLOUDDROP_API_BASE = "%s";\\n' "$API_BASE" > src/assets/config.js
-          npm install --no-audit --no-fund
-          npm run build
-
-      - name: 部署到 Cloudflare Pages
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy_web) || (github.event_name == 'push' && vars.CLOUDDROP_API_BASE != '') }}
-        working-directory: web
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler pages deploy dist --project-name=clouddrop --branch=main --commit-dirty=true
-
       - name: 部署摘要
         run: |
-          echo '### Cloudflare 部署完成' >> "$GITHUB_STEP_SUMMARY"
+          echo '### Worker 部署完成' >> "$GITHUB_STEP_SUMMARY"
           echo '- Worker：`clouddrop-api`' >> "$GITHUB_STEP_SUMMARY"
-          if [ -n "${{ vars.CLOUDDROP_API_BASE }}" ]; then
-            echo '- Pages：`https://clouddrop.pages.dev`' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo '- Pages：本次未部署；设置仓库变量 `CLOUDDROP_API_BASE` 后再启用 Pages 部署' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo '- Pages 由独立的 Deploy Pages 工作流管理' >> "$GITHUB_STEP_SUMMARY"
           echo '- B2 凭据与管理员密钥已从 GitHub Secrets 注入 Worker（不会写入仓库）' >> "$GITHUB_STEP_SUMMARY"

@@ -1,3 +1,2 @@
-// 部署后把这里改成你的 Worker 地址；留空表示与页面同源（不推荐，Pages 与 Worker 不同源）
-// 例：window.CLOUDDROP_API_BASE = "https://clouddrop-api.your-subdomain.workers.dev";
-window.CLOUDDROP_API_BASE = "https://clouddrop-api.YOUR-SUBDOMAIN.workers.dev";
+// CloudDrop 生产 API 地址；Web 分享页与 Android 使用同一个 Worker。
+window.CLOUDDROP_API_BASE = "https://clouddrop-api.2127795416.workers.dev";

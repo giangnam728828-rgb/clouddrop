@@ -36,37 +36,30 @@ CloudDrop/
 │   │   ├── data/              # API、SQLite、Keystore、设置
 │   │   ├── upload/            # 分片引擎、前台服务、WorkManager
 │   │   └── ui/                # 五个页面 + 主题
-│   └── app/src/test/          # JVM 单元测试
+│   └── app/src/test/           # JVM 单元测试
 ├── backend/
-│   ├── worker/src/            # Worker 源码（路由/鉴权/SigV4/上传/分享/清理）
-│   ├── migrations/            # D1 建表 SQL
-│   ├── tests/                 # node --test 单元测试
-│   ├── scripts/               # 本地运行时 + 端到端测试 + 密码哈希
+│   ├── worker/src/             # Worker 源码（路由/鉴权/SigV4/上传/分享/清理）
+│   ├── migrations/             # D1 建表 SQL
+│   ├── tests/                  # node --test 单元测试
+│   ├── scripts/                # 本地运行时 + 端到端测试 + 密码哈希
 │   └── wrangler.toml
-├── web/                       # Cloudflare Pages 分享页（纯静态 + zip.js）
-├── .github/workflows/         # 构建 / 发布 / 部署三条流水线
-└── docs/                      # 安装、部署、API、安全
+├── web/                        # Cloudflare Pages 分享页（纯静态 + zip.js）
+├── .github/workflows/          # 测试 / 发布 / 部署流水线
+└── docs/                       # 安装、部署、API、安全
 ```
 
 ## 快速开始
 
-1. **部署后端**：见 [docs/DEPLOY.md](docs/DEPLOY.md)（B2 私有桶 → D1 库 → GitHub Secrets → 部署 Worker → Pages）
-2. **构建/安装 App**：见 [docs/INSTALL.md](docs/INSTALL.md)，或直接下载 GitHub Releases 里的 APK
-3. **在 App 里**：设置 → 填 Worker 地址 → 登录管理员 → 首页上传文件 → 复制分享链接
+1. **部署后端**：见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+2. **构建/安装 App**：见 [docs/INSTALL.md](docs/INSTALL.md)，或从 GitHub Releases 下载正式 APK。
+3. **首次使用**：App 已内置生产 API 地址，进入设置输入管理员密码登录，然后上传文件并复制分享链接。
 
 ## 本地开发
 
 ```bash
-# 后端单元测试（SigV4 / 分片 / 认证）
 cd backend && npm test
-
-# 后端端到端测试（真实 SQLite + 真实字节流：上传→续传→分享→下载→清理）
-cd backend && node scripts/e2e.mjs                  # 140MiB
-cd backend && node scripts/e2e.mjs --size 1073741824 # 1GB
-
-# 本地起后端 + 网页（无需 workerd，适合容器/手机环境）
+cd backend && node scripts/e2e.mjs
 cd backend && node scripts/dev-node.mjs --port 8787
-# 浏览器打开 http://127.0.0.1:8787
 ```
 
 ## 免费额度与费用
@@ -78,15 +71,12 @@ CloudDrop 将文件存储放在 Backblaze B2，API 和元数据分别使用 Clou
 - Cloudflare D1：受数据库读取、写入和存储套餐限制。
 - Cloudflare Pages：静态网页托管。
 
-详见 [docs/DEPLOY.md](docs/DEPLOY.md)。
- 
 ## 安全要点
 
-- Backblaze B2 Bucket 保持私有，只通过短期 S3 SigV4 预签名 URL 访问（上传 15 分钟、下载 1 小时）
-- B2 Application Key / 管理员密码哈希 / 会话签名密钥只存在于 **Worker Secrets**
-- 数据库只保存分享密钥的 **SHA-256**，不保存明文
-- 任何 API 日志都不打印密码、完整令牌、预签名 URL
-- 详见 [docs/SECURITY.md](docs/SECURITY.md)
+- Backblaze B2 Bucket 保持私有，只通过短期 S3 SigV4 预签名 URL 访问（上传 15 分钟、下载 1 小时）。
+- B2 Application Key / 管理员密码哈希 / 会话签名密钥只存在于服务端 Secrets。
+- 数据库只保存分享密钥的 SHA-256，不保存明文。
+- 任何 API 日志都不打印密码、完整令牌、预签名 URL。
 
 ## 许可
 

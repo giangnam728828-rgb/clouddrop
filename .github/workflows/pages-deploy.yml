@@ -1,0 +1,122 @@
+name: Deploy Pages
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'web/**'
+      - '.github/workflows/pages-deploy.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clouddrop-pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: 构建并部署 Pages 分享页
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 检查 API 地址与生产健康状态
+        working-directory: web
+        run: |
+          set -euo pipefail
+          API_BASE="$(node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const source = fs.readFileSync('src/assets/config.js', 'utf8');
+          const match = source.match(/window\.CLOUDDROP_API_BASE\s*=\s*["']([^"']+)["']/);
+          if (!match) throw new Error('src/assets/config.js 中未找到 CLOUDDROP_API_BASE');
+          const url = new URL(match[1]);
+          if (url.protocol !== 'https:' || url.hostname !== 'clouddrop-api.2127795416.workers.dev' || !['', '/'].includes(url.pathname)) {
+            throw new Error('API 地址不是已确认的 CloudDrop 生产 Worker 地址');
+          }
+          process.stdout.write(url.origin);
+          NODE
+          )"
+          echo "API_BASE=$API_BASE" >> "$GITHUB_ENV"
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 2 "$API_BASE/api/health" > "$RUNNER_TEMP/clouddrop-health.json"
+          node -e '
+            const fs = require("node:fs");
+            const h = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/clouddrop-health.json", "utf8"));
+            if (!h.ok || h.db !== "ok" || h.storage?.provider !== "backblaze-b2" || h.storage?.status !== "configured" || h.localMode !== false) {
+              throw new Error("生产 Worker 健康检查未达到预期，停止 Pages 发布");
+            }
+            console.log("Worker health: ok; D1: ok; Backblaze B2: configured; localMode: false");
+          '
+
+      - name: 安装网页依赖并构建
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          grep -F "window.CLOUDDROP_API_BASE = \"$API_BASE\";" dist/assets/config.js
+
+      - name: 确保 Pages 项目存在（存在则复用）
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?缺少 CLOUDFLARE_API_TOKEN}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?缺少 CLOUDFLARE_ACCOUNT_ID}"
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects"
+          curl --fail --silent --show-error             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$API?per_page=100" > "$RUNNER_TEMP/pages-projects.json"
+
+          PROJECT_STATUS="$(node -e '
+            const fs = require("node:fs");
+            const data = JSON.parse(fs.readFileSync(0, "utf8"));
+            if (!data.success) throw new Error("Cloudflare Pages 项目列表查询失败");
+            const project = (data.result || []).find((p) => p.name === "clouddrop");
+            if (!project) process.stdout.write("missing");
+            else if (project.production_branch !== "main") throw new Error("现有 Pages 项目的 production branch 不是 main；为避免覆盖，停止部署");
+            else process.stdout.write("exists");
+          ' < "$RUNNER_TEMP/pages-projects.json")"
+
+          if [ "$PROJECT_STATUS" = "missing" ]; then
+            curl --fail --silent --show-error --request POST "$API"               --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN"               --header "Content-Type: application/json"               --data '{"name":"clouddrop","production_branch":"main"}' > "$RUNNER_TEMP/pages-create.json"
+            node -e '
+              const fs = require("node:fs");
+              const data = JSON.parse(fs.readFileSync(0, "utf8"));
+              if (!data.success || data.result?.name !== "clouddrop") throw new Error("创建 Pages 项目失败");
+              console.log("Pages project created: clouddrop");
+            ' < "$RUNNER_TEMP/pages-create.json"
+          else
+            echo "Pages project already exists; reusing it."
+          fi
+
+      - name: 部署到 Cloudflare Pages
+        working-directory: web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 pages deploy dist --project-name=clouddrop --branch=main --commit-dirty=true
+
+      - name: 验证线上网页和配置
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 https://clouddrop.pages.dev/ > "$RUNNER_TEMP/pages-home.html"
+          grep -q 'CloudDrop' "$RUNNER_TEMP/pages-home.html"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 https://clouddrop.pages.dev/assets/config.js > "$RUNNER_TEMP/pages-config.js"
+          grep -F "window.CLOUDDROP_API_BASE = \"$API_BASE\";" "$RUNNER_TEMP/pages-config.js"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 https://clouddrop.pages.dev/s/smoke-check-not-a-real-token > "$RUNNER_TEMP/pages-share-route.html"
+          grep -q '/assets/share.js' "$RUNNER_TEMP/pages-share-route.html"
+          echo "Pages production smoke checks passed."
+
+      - name: 部署摘要
+        run: |
+          echo '### CloudDrop Pages 部署完成' >> "$GITHUB_STEP_SUMMARY"
+          echo '- 页面：`https://clouddrop.pages.dev`' >> "$GITHUB_STEP_SUMMARY"
+          echo "- API：`$API_BASE`" >> "$GITHUB_STEP_SUMMARY"
+          echo '- 已验证首页、分享路由和生产 API 配置' >> "$GITHUB_STEP_SUMMARY"

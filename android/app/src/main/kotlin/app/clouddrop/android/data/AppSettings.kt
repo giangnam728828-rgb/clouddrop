@@ -8,7 +8,15 @@ class AppSettings(context: Context) {
         context.getSharedPreferences("clouddrop_settings", Context.MODE_PRIVATE)
 
     var serverBaseUrl: String
-        get() = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+        get() {
+            val saved = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
+            // Upgrade installs may still have the old placeholder saved in SharedPreferences.
+            return if (saved.contains("YOUR-SUBDOMAIN", ignoreCase = true)) {
+                DEFAULT_BASE_URL
+            } else {
+                normalize(saved)
+            }
+        }
         set(value) {
             prefs.edit().putString(KEY_BASE_URL, normalize(value)).apply()
         }
@@ -26,10 +34,10 @@ class AppSettings(context: Context) {
         }
 
     val isConfigured: Boolean
-        get() = !serverBaseUrl.contains("YOUR-SUBDOMAIN") && serverBaseUrl.startsWith("http")
+        get() = !serverBaseUrl.contains("YOUR-SUBDOMAIN") && serverBaseUrl.startsWith("https://")
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://clouddrop-api.YOUR-SUBDOMAIN.workers.dev"
+        const val DEFAULT_BASE_URL = "https://clouddrop-api.2127795416.workers.dev"
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_EXPIRY = "last_expiry"
         private const val KEY_PARALLEL = "parallel_parts"
