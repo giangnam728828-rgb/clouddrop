@@ -162,7 +162,7 @@ jobs:
             local output="$3"
             local status=""
             for attempt in 1 2 3 4 5 6 7 8 9 10; do
-              status="$(curl --connect-timeout 10 --max-time 30 --silent --show-error --output "$output" --write-out '%{http_code}' "$url" || true)"
+              status="$(curl --location --max-redirs 8 --connect-timeout 10 --max-time 30 --silent --show-error --dump-header "$output.headers" --output "$output" --write-out '%{http_code}' "$url" || true)"
               if [ "$status" = "200" ]; then
                 echo "$label HTTP 200"
                 return 0
@@ -171,7 +171,8 @@ jobs:
               sleep 5
             done
             echo "::error::$label failed after retries (last HTTP ${status:-000})"
-            if [ -f "$output" ]; then head -c 600 "$output" || true; fi
+            if [ -f "$output.headers" ]; then grep -i '^location:' "$output.headers" || true; fi
+    if [ -f "$output" ]; then head -c 600 "$output" || true; fi
             return 1
           }
 
