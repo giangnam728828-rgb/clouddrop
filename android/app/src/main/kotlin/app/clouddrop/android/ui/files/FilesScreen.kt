@@ -74,6 +74,8 @@ class FilesViewModel : ViewModel() {
         val selectionMode: Boolean = false,
         val selection: Set<String> = emptySet(),
         val shareUrls: Map<String, String> = emptyMap(),
+        val restoringShares: Set<String> = emptySet(),
+        val deletingIds: Set<String> = emptySet(),
         val error: String? = null,
         val message: String? = null,
     )
@@ -108,21 +110,27 @@ class FilesViewModel : ViewModel() {
 
     fun clearMessage() = _state.update { it.copy(message = null, error = null) }
 
-    fun refresh() {
-        viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null) }
-            try {
-                AppGraph.api.refreshBaseUrl()
-                val st = _state.value
-                val page = AppGraph.api.files(query = st.query, sort = st.sort.sort, order = st.sort.order, limit = 200)
-                val localShares = AppGraph.db.allTasks()
-                    .mapNotNull { t -> t.fileId?.let { id -> if (t.shareUrl != null) id to t.shareUrl else null } }
-                    .toMap()
-                _state.update { it.copy(loading = false, files = page.items, shareUrls = localShares) }
-            } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.message ?: "加载文件失败") }
-            }
+    private suspend fun loadFiles() {
+        _state.update { it.copy(loading = true, error = null) }
+        try {
+            AppGraph.api.refreshBaseUrl()
+            val st = _state.value
+            val page = AppGraph.api.files(query = st.query, sort = st.sort.sort, order = st.sort.order, limit = 200)
+            val taskShares = AppGraph.db.allTasks()
+                .mapNotNull { t -> t.fileId?.let { id -> if (t.shareUrl != null) id to t.shareUrl else null } }
+                .toMap()
+            val localShares = page.items.mapNotNull { file ->
+                val url = file.collectionId?.let { AppGraph.settings.getShareUrl(it) } ?: taskShares[file.id]
+                if (url != null) file.id to url else null
+            }.toMap()
+            _state.update { it.copy(loading = false, files = page.items, shareUrls = localShares) }
+        } catch (e: Exception) {
+            _state.update { it.copy(loading = false, error = e.message ?: "加载文件失败") }
         }
+    }
+
+    fun refresh() {
+        viewModelScope.launch { loadFiles() }
     }
 
     fun visibleFiles(): List<RemoteFile> {
@@ -136,13 +144,28 @@ class FilesViewModel : ViewModel() {
     }
 
     fun delete(id: String) {
+        if (id in _state.value.deletingIds) return
         viewModelScope.launch {
+            _state.update { it.copy(deletingIds = it.deletingIds + id, error = null) }
             try {
                 AppGraph.api.deleteFile(id)
-                _state.update { it.copy(message = "已删除") }
-                refresh()
+                // 服务端删除成功后先从当前列表立即移除，再后台同步一次。
+                _state.update {
+                    it.copy(
+                        files = it.files.filterNot { file -> file.id == id },
+                        shareUrls = it.shareUrls - id,
+                        deletingIds = it.deletingIds - id,
+                        message = "已删除",
+                    )
+                }
+                loadFiles()
             } catch (e: Exception) {
-                _state.update { it.copy(error = e.message ?: "删除失败") }
+                _state.update {
+                    it.copy(
+                        deletingIds = it.deletingIds - id,
+                        error = e.message ?: "删除失败",
+                    )
+                }
             }
         }
     }
@@ -151,22 +174,56 @@ class FilesViewModel : ViewModel() {
         val ids = _state.value.selection.toList()
         if (ids.isEmpty()) return
         viewModelScope.launch {
-            var failed = 0
+            _state.update { it.copy(deletingIds = it.deletingIds + ids, error = null) }
+            val failedIds = linkedSetOf<String>()
             for (id in ids) {
                 try {
                     AppGraph.api.deleteFile(id)
                 } catch (_: Exception) {
-                    failed++
+                    failedIds += id
                 }
             }
+            val deletedIds = ids.toSet() - failedIds
             _state.update {
                 it.copy(
+                    files = it.files.filterNot { file -> deletedIds.contains(file.id) },
+                    shareUrls = it.shareUrls - deletedIds,
+                    deletingIds = it.deletingIds - ids.toSet(),
                     selectionMode = false,
                     selection = emptySet(),
-                    message = if (failed == 0) "已删除 ${ids.size} 个文件" else "有 $failed 个文件删除失败",
+                    message = if (failedIds.isEmpty()) "已删除 ${ids.size} 个文件" else "有 ${failedIds.size} 个文件删除失败",
                 )
             }
-            refresh()
+            loadFiles()
+        }
+    }
+
+    fun restoreShareLink(file: RemoteFile) {
+        val collectionId = file.collectionId ?: return
+        if (collectionId in _state.value.restoringShares) return
+        viewModelScope.launch {
+            _state.update { it.copy(restoringShares = it.restoringShares + collectionId, error = null) }
+            try {
+                AppGraph.api.refreshBaseUrl()
+                val share = AppGraph.api.rotateShare(collectionId)
+                val url = share.url ?: throw IllegalStateException("服务器没有返回新的分享链接")
+                AppGraph.settings.saveShareUrl(collectionId, url)
+                _state.update { current ->
+                    val memberIds = current.files.filter { it.collectionId == collectionId }.map { it.id }
+                    current.copy(
+                        shareUrls = current.shareUrls + memberIds.associateWith { url },
+                        restoringShares = current.restoringShares - collectionId,
+                        message = "分享链接已恢复，旧链接已失效",
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        restoringShares = it.restoringShares - collectionId,
+                        error = e.message ?: "恢复分享链接失败",
+                    )
+                }
+            }
         }
     }
 
@@ -187,8 +244,15 @@ class FilesViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 AppGraph.api.revokeShare(collectionId)
-                _state.update { it.copy(message = "分享链接已撤销") }
-                refresh()
+                AppGraph.settings.removeShareUrl(collectionId)
+                _state.update { current ->
+                    val memberIds = current.files.filter { it.collectionId == collectionId }.map { it.id }
+                    current.copy(
+                        shareUrls = current.shareUrls - memberIds,
+                        message = "分享链接已撤销",
+                    )
+                }
+                loadFiles()
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.message ?: "撤销失败") }
             }
@@ -275,7 +339,9 @@ fun FilesScreen(
             items(vm.visibleFiles(), key = { it.id }) { file ->
                 FileCard(
                     file = file,
-                    shareUrl = state.shareUrls[file.id],
+                    shareUrl = state.shareUrls[file.id].takeUnless { file.collectionRevoked },
+                    restoringShare = file.collectionId?.let { it in state.restoringShares } ?: false,
+                    deleting = file.id in state.deletingIds,
                     selectionMode = state.selectionMode,
                     selected = state.selection.contains(file.id),
                     onSelect = { vm.toggleSelect(file.id) },
@@ -283,6 +349,7 @@ fun FilesScreen(
                     onOpen = { url -> onOpenUrl(url) },
                     onDownload = { onOpenUrl(AppGraph.api.fileDownloadUrl(file.id)) },
                     onChangeExpiry = { expiryTarget = file },
+                    onRestoreShare = { vm.restoreShareLink(file) },
                     onDelete = { vm.delete(file.id) },
                     onRevoke = { file.collectionId?.let { vm.revokeShare(it) } },
                 )
@@ -325,6 +392,9 @@ private fun FileCard(
     onOpen: (String) -> Unit,
     onDownload: () -> Unit,
     onChangeExpiry: () -> Unit,
+    onRestoreShare: () -> Unit,
+    restoringShare: Boolean,
+    deleting: Boolean,
     onDelete: () -> Unit,
     onRevoke: () -> Unit,
 ) {
@@ -372,11 +442,32 @@ private fun FileCard(
             if (file.collectionId != null && !file.collectionRevoked) {
                 OutlinedButton(onClick = onRevoke, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("撤销分享", style = MaterialTheme.typography.labelLarge) }
             }
-            OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("删除", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error) }
+            OutlinedButton(
+                onClick = onDelete,
+                enabled = !deleting,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text(if (deleting) "删除中…" else "删除", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (shareUrl == null && file.collectionId != null) {
+            OutlinedButton(
+                onClick = onRestoreShare,
+                enabled = !restoringShare,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text(if (restoringShare) "正在恢复…" else if (file.collectionRevoked) "重新启用分享" else "恢复分享链接")
+            }
         }
         if (shareUrl == null) {
             Text(
-                "该文件的分享链接保存在本机；若已卸载过 App，链接无法再次取回（服务端只存哈希），可删除后重新上传。",
+                when {
+                    file.collectionId == null -> "该文件没有可用的分享集合。"
+                    file.collectionRevoked -> "分享已撤销。重新启用会生成新链接，原链接将失效。"
+                    else -> "本机没有保存这个分享链接。可恢复生成一个新链接，文件无需重新上传；新链接会使旧链接失效。"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
