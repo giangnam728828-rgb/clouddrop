@@ -417,11 +417,13 @@ private fun FileCard(
                 text = when {
                     file.collectionRevoked -> "已撤销"
                     file.collectionId == null -> "无分享"
+                    shareUrl == null -> "链接待恢复"
                     else -> "可分享"
                 },
                 tone = when {
                     file.collectionRevoked -> Tone.Bad
                     file.collectionId == null -> Tone.Neutral
+                    shareUrl == null -> Tone.Warn
                     else -> Tone.Good
                 },
             )
