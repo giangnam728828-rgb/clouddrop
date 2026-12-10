@@ -43,5 +43,6 @@ test('B2 download URL signs the same regional endpoint and bucket path', async (
   assert.equal(url.hostname, 's3.us-east-005.backblazeb2.com');
   assert.equal(url.pathname, '/clouddrop-files/objects/file_123.bin');
   assert.equal(url.searchParams.get('X-Amz-Expires'), '3600');
+  assert.match(url.searchParams.get('X-Amz-Credential'), /\\/us-east-005\\/s3\\/aws4_request$/);
   assert.match(url.searchParams.get('response-content-disposition'), /attachment/);
 });
