@@ -1,5 +1,6 @@
 # Cloudflare Pages 路由回退：/s/<token> 由 s.html 处理
-/s/*  /s.html  200
+# 将 token 同时放入 query，避免静态重写后 pathname 变成 /s.html 时丢失密钥。
+/s/*  /s.html?token=:splat  200
 
 # 静态资源缓存
 /assets/*  /assets/:splat  200
