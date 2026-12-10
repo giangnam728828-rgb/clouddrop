@@ -2,7 +2,7 @@
   "CORSRules": [
     {
       "AllowedOrigins": [
-        "https://clouddrop.pages.dev"
+        "https://clouddrop-2oy.pages.dev"
       ],
       "AllowedMethods": [
         "GET",

@@ -143,7 +143,9 @@ jobs:
           if (!project || project.production_branch !== 'main' || !project.subdomain) {
             throw new Error('无法确认 clouddrop 项目的正式 subdomain，停止生产域名验证');
           }
-          const hostname = `${project.subdomain}.pages.dev`;
+          const subdomain = String(project.subdomain).trim().toLowerCase();
+          const hostname = subdomain.endsWith('.pages.dev') ? subdomain : `${subdomain}.pages.dev`;
+          if (!/^[a-z0-9.-]+\\.pages\\.dev$/.test(hostname)) throw new Error('Pages subdomain 格式异常，拒绝使用');
           const baseUrl = `https://${hostname}`;
           const fs = await import('node:fs');
           fs.appendFileSync(process.env.GITHUB_ENV, `PAGES_HOSTNAME=${hostname}\\nPAGES_BASE_URL=${baseUrl}\\n`);

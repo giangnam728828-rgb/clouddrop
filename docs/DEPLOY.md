@@ -11,7 +11,7 @@
 - B2 Region（SigV4）：`us-east-005`
 - B2 Bucket：`clouddrop-files`
 - Worker API：`https://clouddrop-api.2127795416.workers.dev`
-- Pages 分享页：`https://clouddrop.pages.dev`
+- Pages 分享页：`https://clouddrop-2oy.pages.dev`
 
 ## 2. Backblaze B2 准备
 
@@ -63,7 +63,7 @@ Pages 单独由 **Deploy Pages** 工作流管理：
 - API 地址固定从 `web/src/assets/config.js` 读取，必须与 Android 默认地址一致。
 - 也可在 Actions 中手动运行 **Deploy Pages** 工作流。
 
-生产地址：`https://clouddrop.pages.dev`。部署完成后工作流会检查首页、分享路由和实际打包的 API 地址。
+生产地址：`https://clouddrop-2oy.pages.dev`。部署完成后工作流会检查首页、分享路由和实际打包的 API 地址。
 
 ## 6. Android 默认 API 与 APK
 
