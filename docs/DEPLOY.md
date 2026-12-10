@@ -37,20 +37,15 @@ Endpoint 和 Region 必须属于同一个 Backblaze 区域。代码使用 S3 pat
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare Account ID |
 | `B2_ACCESS_KEY_ID` | Backblaze Application Key ID |
 | `B2_SECRET_ACCESS_KEY` | Backblaze Application Key（Secret） |
-| `ADMIN_PASSWORD_HASH` | 管理员密码的 PBKDF2 哈希，不是明文密码 |
+| `ADMIN_PASSWORD` | 你设置的管理员登录密码（仅存于 GitHub Secret） |
 | `SESSION_SECRET` | 独立随机密钥，至少 32 字节 |
 | `IP_HASH_SALT` | 另一条独立随机盐值 |
 
 Cloudflare Token 至少需要覆盖当前账号的 Workers Scripts 编辑、D1 编辑和 Pages 编辑权限。首次创建 Worker 时若遇到权限错误，再按 Cloudflare 提示补足首次创建所需的 Worker 权限。生产部署不需要 R2 权限。
 
-管理员密码哈希可在本地 `backend` 目录生成：
+管理员密码请作为 GitHub Secret `ADMIN_PASSWORD` 保存（建议至少 16 位）。部署 Workflow 会在 GitHub 临时运行器中调用密码哈希脚本，并只把 PBKDF2 哈希写入 Worker Secret `ADMIN_PASSWORD_HASH`；明文不会写进仓库，也不会发送给 Worker。
 
-```bash
-npm install
-ADMIN_PASSWORD='你自己设置的强密码' node scripts/hash-password.mjs
-```
-
-将脚本输出的哈希值填入 `ADMIN_PASSWORD_HASH`。不要把明文管理员密码放进 GitHub Secrets、代码或聊天。另生成两条互不相同的随机值，分别填入 `SESSION_SECRET` 和 `IP_HASH_SALT`。
+另生成两条互不相同的随机值，分别填入 `SESSION_SECRET` 和 `IP_HASH_SALT`。
 
 GitHub Actions 会将这五项 Worker 运行时密钥通过 Wrangler Secret Bulk 安全注入 Worker，不会提交到 Git 仓库。
 
