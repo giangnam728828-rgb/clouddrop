@@ -69,6 +69,17 @@ jobs:
           if (!built.includes(expected)) throw new Error('构建产物中的 API 地址与已验证地址不一致');
           console.log('Built Pages API config verified.');
           NODE
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const routes = JSON.parse(fs.readFileSync('dist/_routes.json', 'utf8'));
+          if (JSON.stringify(routes.include) !== JSON.stringify(['/s/*']) || routes.exclude.length !== 0) {
+            throw new Error('Pages Functions 路由范围必须仅包含 /s/*');
+          }
+          if (!fs.existsSync('functions/s/[token].js')) {
+            throw new Error('缺少 /s/:token 分享路由 Function');
+          }
+          console.log('Pages Function route and invocation scope verified.');
+          NODE
 
       - name: 检查 Pages 项目（存在则复用，不存在才创建）
         env:
@@ -194,6 +205,11 @@ jobs:
           if ! grep -q '/assets/share.js' "$RUNNER_TEMP/pages-share-route.html"; then
             echo "::error::Pages share route returned 200 but did not load the share client"
             head -c 800 "$RUNNER_TEMP/pages-share-route.html"
+            exit 1
+          fi
+          if ! grep -Fq 'window.CLOUDDROP_SHARE_TOKEN="smoke-check-not-a-real-token"' "$RUNNER_TEMP/pages-share-route.html"; then
+            echo "::error::Pages Function did not inject the exact route token into the share page"
+            grep -n 'CLOUDDROP_SHARE_TOKEN\|share.js' "$RUNNER_TEMP/pages-share-route.html" || true
             exit 1
           fi
 
