@@ -16,6 +16,8 @@
 ```json
 {"ok":true,"service":"clouddrop-api","version":"1.0.0","time":1730000000000,
  "db":"ok","r2":"configured","storage":{"provider":"backblaze-b2","status":"configured"},"localMode":false}
+
+> `r2` 是为兼容旧版 App 保留的字段；生产对象存储实际为 Backblaze B2。以 `storage.provider` 和 `storage.status` 为准。
 ```
 
 ---
@@ -50,7 +52,7 @@
 ```
 
 ### `GET /api/admin/settings` / `PATCH /api/admin/settings`
-可改：`max_active_storage_bytes`、`max_file_size_bytes`、`max_upload_parts`、`r2_daily_class_a_alert`。
+可改：`max_active_storage_bytes`、`max_file_size_bytes`、`max_upload_parts`、`r2_daily_class_a_alert`。其中 `r2` / `r2_daily_class_a_alert` 是历史兼容字段，计数仅为应用侧操作估算，不是 Backblaze 账单或 Class A/B 的精确用量。
 
 ---
 
@@ -87,7 +89,7 @@
  "expiresAt":1735689600000,"collectionId":"col_可选"}
 → {"ok":true,"sessionId":"ups_...","fileId":"file_...","uploadId":"...",
    "partSize":67108864,"totalParts":16,"lastPartSize":67108864,
-   "partMode":"r2","expiresAt":...}
+   "partMode":"r2","expiresAt":... // r2 是旧版兼容枚举，生产实际使用 B2 S3}
 ```
 - 分片规则：默认 64 MiB；`ceil(size/64MiB) > max_upload_parts` 时按 `size/maxParts` 向上取整到 8 MiB 倍数（≥5 MiB）
 - 创建前**原子预占配额**，超额返回 `409 STORAGE_QUOTA_EXCEEDED`（含 `usedBytes/limitBytes/requestedBytes`）
