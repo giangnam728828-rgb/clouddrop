@@ -31,6 +31,12 @@ jobs:
       - name: 配置 Gradle 缓存
         uses: gradle/actions/setup-gradle@v4
 
+      - name: 安装 Android SDK 组件（platform 36）
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo "已安装：$(ls "$ANDROID_HOME/platforms")"
+
       - name: 还原签名证书
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
