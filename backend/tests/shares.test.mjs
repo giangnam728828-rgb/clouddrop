@@ -8,6 +8,7 @@ import { createEnv } from './lib/env.mjs';
 import { handleRestoreFileShare } from '../worker/src/handlers/shares.js';
 import { handlePublicShare } from '../worker/src/handlers/public.js';
 import { hashToken } from '../worker/src/handlers/uploads.js';
+import worker from '../worker/src/index.js';
 
 const backendDir = fileURLToPath(new URL('../', import.meta.url));
 
@@ -78,6 +79,28 @@ test('恢复分享：集合仍存在但旧密钥失效时，轮换密钥并保�
     assert.equal(newResponse.status, 200);
     const newBody = await newResponse.json();
     assert.equal(newBody.files[0].id, 'file_existing');
+  });
+});
+
+test('公开分享 API 路由：新生成的 token 可以经 Worker 路由读取', async () => {
+  await withEnv(async (env) => {
+    const token = 'RouteCheckToken_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const hash = await hashToken(token);
+    const createdAt = Date.now();
+    await env.DB.prepare(
+      "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
+        "VALUES ('col_route_check', ?1, 'route check', ?2, NULL, NULL, 'active')",
+    ).bind(hash, createdAt).run();
+    await insertReadyFile(env, { id: 'file_route_check', collectionId: 'col_route_check' });
+
+    const response = await worker.fetch(
+      new Request('https://clouddrop-api.example.workers.dev/api/public/share/' + token),
+      env,
+    );
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.files[0].id, 'file_route_check');
   });
 });
 
