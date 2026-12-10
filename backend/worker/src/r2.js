@@ -25,7 +25,7 @@ export function b2Config(env) {
   return { host: parsed.host, region, accessKeyId, secretAccessKey, bucket };
 }
 
-/** 本地开发模式：DEV_LOCAL_R2=1 时用 本地 R2 模拟绑定模拟分片（生产必须为 0） */
+/** 本地开发模式：DEV_LOCAL_R2=1 时用本地 R2 模拟绑定模拟分片（生产必须为 0） */
 export function isLocalMode(env) {
   return String(env.DEV_LOCAL_R2 || '0') === '1';
 }
@@ -227,6 +227,7 @@ export async function presignDownloadUrl(env, key, fileName, inline) {
     query: { 'response-content-disposition': disposition },
     accessKeyId: cfg.accessKeyId,
     secretAccessKey: cfg.secretAccessKey,
+    region: cfg.region,
     expiresIn: ttl,
   });
 }
