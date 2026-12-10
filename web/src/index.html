@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#2563eb">
+<title>CloudDrop · 大文件中转站</title>
+<meta name="description" content="CloudDrop 个人大文件中转站：上传一次，任何人凭链接直接下载，无需注册登录。">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<main class="wrap">
+  <a class="brand" href="/">
+    <span class="brand-mark">CD</span>
+    <span>
+      <div class="brand-name">CloudDrop</div>
+      <div class="brand-sub">大文件中转站</div>
+    </span>
+  </a>
+
+  <section class="card hero-card">
+    <div class="big">📦</div>
+    <h1 class="hero-title">一次上传，链接直达</h1>
+    <p class="hero-sub">CloudDrop 用来在不同 AI 平台和 App 之间搬运大文件。上传一次，得到一个公开链接，任何人打开就能看、就能下——不用注册，不用登录，也不用装 App。</p>
+
+    <div class="steps">
+      <div class="step"><span class="step-num">1</span><span>在 Android 应用里选择文件或文件夹，选好保存期限。</span></div>
+      <div class="step"><span class="step-num">2</span><span>分片直传 Cloudflare R2，断网、退出 App 都能续传。</span></div>
+      <div class="step"><span class="step-num">3</span><span>把生成的链接发给任何人，对方打开就能下载。</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>分享链接</h2>
+    <p class="meta">分享链接形如 <code>/s/&lt;随机密钥&gt;</code>，密钥是 256 位密码学随机数，无法猜出，也不会因为文件编号被枚举。</p>
+    <div class="notice">打开别人给你的链接即可下载；本页只是入口说明。</div>
+  </section>
+
+  <footer>
+    CloudDrop · <a href="/">首页</a><br>
+    分享页面为静态站点，下载与打包都在你的浏览器本地完成。
+  </footer>
+</main>
+</body>
+</html>

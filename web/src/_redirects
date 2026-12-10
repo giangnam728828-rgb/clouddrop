@@ -1,0 +1,5 @@
+# Cloudflare Pages 路由回退：/s/<token> 由 s.html 处理
+/s/*  /s.html  200
+
+# 静态资源缓存
+/assets/*  /assets/:splat  200

@@ -1,0 +1,41 @@
+# ---- 通用 ----
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.bak
+*.swp
+.idea/
+.vscode/
+local.properties
+
+# ---- Android / Gradle ----
+.gradle/
+build/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+!android/app/src/**/*.kt
+
+# ---- Node ----
+node_modules/
+.pnpm-store/
+.npmrc
+npm-debug.log*
+
+# ---- Cloudflare ----
+.wrangler/
+.dev.vars
+.dev.vars.*
+backend/.dev.vars
+wrangler.toml.bak
+
+# ---- 构建产物（Release 只挂 GitHub Releases） ----
+dist/
+*.apk
+*.aab
+*.iml

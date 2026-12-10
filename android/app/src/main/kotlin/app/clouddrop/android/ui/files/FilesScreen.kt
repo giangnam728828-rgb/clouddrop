@@ -1,0 +1,385 @@
+package app.clouddrop.android.ui.files
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.clouddrop.android.data.AppGraph
+import app.clouddrop.android.data.RemoteFile
+import app.clouddrop.android.ui.MetaRow
+import app.clouddrop.android.ui.SectionCard
+import app.clouddrop.android.ui.StatusChip
+import app.clouddrop.android.ui.Tone
+import app.clouddrop.android.ui.formatBytes
+import app.clouddrop.android.ui.formatDate
+import app.clouddrop.android.ui.formatRemaining
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class FileGroup(val label: String, val exts: Set<String>) {
+    All("全部", emptySet()),
+    Archive("压缩包", setOf("zip", "rar", "7z", "tar", "gz", "xz", "zst")),
+    Document("文档", setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md")),
+    Media("图片/视频", setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "mp4", "mov", "mkv", "webm", "avi")),
+    Other("其他", emptySet()),
+}
+
+enum class FileSort(val label: String, val sort: String, val order: String) {
+    Newest("最新上传", "created_at", "desc"),
+    Oldest("最早上传", "created_at", "asc"),
+    Largest("体积最大", "size_bytes", "desc"),
+    Name("按名称", "name", "asc"),
+}
+
+class FilesViewModel : ViewModel() {
+
+    data class State(
+        val loading: Boolean = true,
+        val files: List<RemoteFile> = emptyList(),
+        val query: String = "",
+        val group: FileGroup = FileGroup.All,
+        val sort: FileSort = FileSort.Newest,
+        val selectionMode: Boolean = false,
+        val selection: Set<String> = emptySet(),
+        val shareUrls: Map<String, String> = emptyMap(),
+        val error: String? = null,
+        val message: String? = null,
+    )
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    fun setQuery(q: String) {
+        _state.update { it.copy(query = q) }
+        refresh()
+    }
+
+    fun setGroup(g: FileGroup) {
+        _state.update { it.copy(group = g) }
+    }
+
+    fun setSort(s: FileSort) {
+        _state.update { it.copy(sort = s) }
+        refresh()
+    }
+
+    fun toggleSelectionMode() {
+        _state.update { it.copy(selectionMode = !it.selectionMode, selection = emptySet()) }
+    }
+
+    fun toggleSelect(id: String) {
+        _state.update { st ->
+            val next = if (st.selection.contains(id)) st.selection - id else st.selection + id
+            st.copy(selection = next)
+        }
+    }
+
+    fun clearMessage() = _state.update { it.copy(message = null, error = null) }
+
+    fun refresh() {
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true, error = null) }
+            try {
+                AppGraph.api.refreshBaseUrl()
+                val st = _state.value
+                val page = AppGraph.api.files(query = st.query, sort = st.sort.sort, order = st.sort.order, limit = 200)
+                val localShares = AppGraph.db.allTasks()
+                    .mapNotNull { t -> t.fileId?.let { id -> if (t.shareUrl != null) id to t.shareUrl else null } }
+                    .toMap()
+                _state.update { it.copy(loading = false, files = page.items, shareUrls = localShares) }
+            } catch (e: Exception) {
+                _state.update { it.copy(loading = false, error = e.message ?: "加载文件失败") }
+            }
+        }
+    }
+
+    fun visibleFiles(): List<RemoteFile> {
+        val st = _state.value
+        val filtered = when (st.group) {
+            FileGroup.All -> st.files
+            FileGroup.Other -> st.files.filter { f -> f.ext.isBlank() || FileGroup.Archive.exts.contains(f.ext).not() && FileGroup.Document.exts.contains(f.ext).not() && FileGroup.Media.exts.contains(f.ext).not() }
+            else -> st.files.filter { st.group.exts.contains(it.ext) }
+        }
+        return filtered
+    }
+
+    fun delete(id: String) {
+        viewModelScope.launch {
+            try {
+                AppGraph.api.deleteFile(id)
+                _state.update { it.copy(message = "已删除") }
+                refresh()
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message ?: "删除失败") }
+            }
+        }
+    }
+
+    fun deleteSelected() {
+        val ids = _state.value.selection.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            var failed = 0
+            for (id in ids) {
+                try {
+                    AppGraph.api.deleteFile(id)
+                } catch (_: Exception) {
+                    failed++
+                }
+            }
+            _state.update {
+                it.copy(
+                    selectionMode = false,
+                    selection = emptySet(),
+                    message = if (failed == 0) "已删除 ${ids.size} 个文件" else "有 $failed 个文件删除失败",
+                )
+            }
+            refresh()
+        }
+    }
+
+    fun setExpiry(file: RemoteFile, days: Int?) {
+        viewModelScope.launch {
+            try {
+                val expiresAt = days?.let { System.currentTimeMillis() + it * 24L * 3600L * 1000L }
+                AppGraph.api.setExpiry(file.id, expiresAt)
+                _state.update { it.copy(message = if (days == null) "已改为永久保存" else "已改为 $days 天后到期") }
+                refresh()
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message ?: "修改失败") }
+            }
+        }
+    }
+
+    fun revokeShare(collectionId: String) {
+        viewModelScope.launch {
+            try {
+                AppGraph.api.revokeShare(collectionId)
+                _state.update { it.copy(message = "分享链接已撤销") }
+                refresh()
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message ?: "撤销失败") }
+            }
+        }
+    }
+}
+
+@Composable
+fun FilesScreen(
+    vm: FilesViewModel,
+    onCopy: (String) -> Unit,
+    onOpenUrl: (String) -> Unit,
+) {
+    val state by vm.state.collectAsState()
+    var sortMenu by remember { mutableStateOf(false) }
+    var expiryTarget by remember { mutableStateOf<RemoteFile?>(null) }
+
+    LaunchedEffect(Unit) { vm.refresh() }
+
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("文件管理", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Row {
+                TextButton(onClick = { sortMenu = true }) { Text(state.sort.label) }
+                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    FileSort.entries.forEach { s ->
+                        DropdownMenuItem(text = { Text(s.label) }, onClick = {
+                            vm.setSort(s)
+                            sortMenu = false
+                        })
+                    }
+                }
+                TextButton(onClick = { vm.toggleSelectionMode() }) {
+                    Text(if (state.selectionMode) "退出多选" else "多选")
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = vm::setQuery,
+            label = { Text("搜索文件名") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+            FileGroup.entries.forEach { g ->
+                FilterChip(selected = state.group == g, onClick = { vm.setGroup(g) }, label = { Text(g.label) })
+            }
+        }
+
+        if (state.selectionMode) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("已选 ${state.selection.size} 个")
+                Button(onClick = { vm.deleteSelected() }, enabled = state.selection.isNotEmpty()) { Text("删除所选") }
+            }
+        }
+
+        state.error?.let {
+            SectionCard { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+        state.message?.let {
+            SectionCard {
+                Text(it, color = MaterialTheme.colorScheme.primary)
+                TextButton(onClick = { vm.clearMessage() }) { Text("知道了") }
+            }
+        }
+
+        if (state.loading) {
+            Text("加载中…", modifier = Modifier.padding(16.dp))
+        } else if (vm.visibleFiles().isEmpty()) {
+            SectionCard {
+                Text("没有文件", fontWeight = FontWeight.Medium)
+                Text("上传成功后文件会出现在这里", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(vm.visibleFiles(), key = { it.id }) { file ->
+                FileCard(
+                    file = file,
+                    shareUrl = state.shareUrls[file.id],
+                    selectionMode = state.selectionMode,
+                    selected = state.selection.contains(file.id),
+                    onSelect = { vm.toggleSelect(file.id) },
+                    onCopy = { url -> onCopy(url) },
+                    onOpen = { url -> onOpenUrl(url) },
+                    onDownload = { onOpenUrl(AppGraph.api.fileDownloadUrl(file.id)) },
+                    onChangeExpiry = { expiryTarget = file },
+                    onDelete = { vm.delete(file.id) },
+                    onRevoke = { file.collectionId?.let { vm.revokeShare(it) } },
+                )
+            }
+        }
+    }
+
+    expiryTarget?.let { file ->
+        AlertDialog(
+            onDismissRequest = { expiryTarget = null },
+            title = { Text("修改保存期限") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("当前：${formatRemaining(file.remainingMs, file.permanent)}", style = MaterialTheme.typography.bodySmall)
+                    listOf(1 to "1 天", 7 to "7 天", 30 to "30 天", 90 to "90 天").forEach { (days, label) ->
+                        TextButton(onClick = {
+                            vm.setExpiry(file, days)
+                            expiryTarget = null
+                        }) { Text("改为 $label") }
+                    }
+                    TextButton(onClick = {
+                        vm.setExpiry(file, null)
+                        expiryTarget = null
+                    }) { Text("改为永久保存") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { expiryTarget = null }) { Text("关闭") } },
+        )
+    }
+}
+
+@Composable
+private fun FileCard(
+    file: RemoteFile,
+    shareUrl: String?,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onCopy: (String) -> Unit,
+    onOpen: (String) -> Unit,
+    onDownload: () -> Unit,
+    onChangeExpiry: () -> Unit,
+    onDelete: () -> Unit,
+    onRevoke: () -> Unit,
+) {
+    SectionCard(
+        modifier = Modifier.clickable(enabled = selectionMode) { onSelect() },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (selectionMode) {
+                Checkbox(checked = selected, onCheckedChange = { onSelect() })
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(file.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
+                Text(
+                    "${file.ext.uppercase().ifBlank { "文件" }} · ${formatBytes(file.sizeBytes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            StatusChip(
+                text = when {
+                    file.collectionRevoked -> "已撤销"
+                    file.collectionId == null -> "无分享"
+                    else -> "可分享"
+                },
+                tone = when {
+                    file.collectionRevoked -> Tone.Bad
+                    file.collectionId == null -> Tone.Neutral
+                    else -> Tone.Good
+                },
+            )
+        }
+
+        MetaRow("上传日期", formatDate(file.createdAt))
+        MetaRow("剩余时间", formatRemaining(file.remainingMs, file.permanent))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            if (shareUrl != null) {
+                OutlinedButton(onClick = { onCopy(shareUrl) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("复制链接", style = MaterialTheme.typography.labelLarge) }
+                OutlinedButton(onClick = { onOpen(shareUrl) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("打开", style = MaterialTheme.typography.labelLarge) }
+            }
+            OutlinedButton(onClick = onDownload, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("下载", style = MaterialTheme.typography.labelLarge) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onChangeExpiry, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("改期限", style = MaterialTheme.typography.labelLarge) }
+            if (file.collectionId != null && !file.collectionRevoked) {
+                OutlinedButton(onClick = onRevoke, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("撤销分享", style = MaterialTheme.typography.labelLarge) }
+            }
+            OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("删除", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error) }
+        }
+        if (shareUrl == null) {
+            Text(
+                "该文件的分享链接保存在本机；若已卸载过 App，链接无法再次取回（服务端只存哈希），可删除后重新上传。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
