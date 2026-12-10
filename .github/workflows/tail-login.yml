@@ -1,0 +1,25 @@
+name: Tail Login
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  tail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: npm install -g wrangler@4 > /dev/null 2>&1
+      - name: tail + 触发登录
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          wrangler tail clouddrop-api --format pretty > /tmp/tail.log 2>&1 &
+          sleep 18
+          echo "--- 订阅 ---"; head -6 /tmp/tail.log
+          curl -sS -m 25 -o /dev/null -w "login_http=%{http_code}\n" -X POST https://clouddrop-api.2127795416.workers.dev/api/admin/login -H 'content-type: application/json' -d '{"password":"probe-not-real"}'
+          sleep 14
+          pkill -f "wrangler tail" || true
+          echo "--- TAIL ---"
+          sed -E 's/(Bearer|token|password|session|ip)[^,}\"]*/\1=<masked>/gI' /tmp/tail.log | tail -70
