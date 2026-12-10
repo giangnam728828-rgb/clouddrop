@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { b2Config, presignPartUrl, presignDownloadUrl } from '../worker/src/r2.js';
+import { b2Config, presignPartUrl, presignDownloadUrl, completeMultipart } from '../worker/src/r2.js';
 
 const env = {
   B2_ENDPOINT: 'https://s3.us-east-005.backblazeb2.com',
@@ -45,4 +45,28 @@ test('B2 download URL signs the same regional endpoint and bucket path', async (
   assert.equal(url.searchParams.get('X-Amz-Expires'), '3600');
   assert.ok(url.searchParams.get('X-Amz-Credential').endsWith('/us-east-005/s3/aws4_request'));
   assert.match(url.searchParams.get('response-content-disposition'), /attachment/);
+});
+
+
+test('B2 multipart completion uses the documented XML namespace and raw ETags', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestBody = '';
+  let requestUrl = '';
+  globalThis.fetch = async (url, init) => {
+    requestUrl = String(url);
+    requestBody = new TextDecoder().decode(init.body);
+    return new Response('<CompleteMultipartUploadResult/>', { status: 200 });
+  };
+  try {
+    await completeMultipart(env, 'objects/file_123.bin', 'upload-123', [
+      { partNumber: 1, etag: '"etag-one"' },
+      { partNumber: 2, etag: 'etag-two' },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.match(requestUrl, /^https:\/\/s3\.us-east-005\.backblazeb2\.com\/clouddrop-files\//);
+  assert.match(requestBody, /<CompleteMultipartUpload xmlns="http:\/\/s3\.amazonaws\.com\/doc\/2006-03-01\/">/);
+  assert.match(requestBody, /<Part><ETag>etag-one<\/ETag><PartNumber>1<\/PartNumber><\/Part>/);
+  assert.match(requestBody, /<Part><ETag>etag-two<\/ETag><PartNumber>2<\/PartNumber><\/Part>/);
 });
