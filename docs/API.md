@@ -15,7 +15,7 @@
 ### `GET /api/health`
 ```json
 {"ok":true,"service":"clouddrop-api","version":"1.0.0","time":1730000000000,
- "db":"ok","r2":"configured","localMode":false}
+ "db":"ok","r2":"configured","storage":{"provider":"backblaze-b2","status":"configured"},"localMode":false}
 ```
 
 ---
@@ -67,7 +67,7 @@
 ```
 
 ### `DELETE /api/admin/files/:id`
-删除 R2 对象 + D1 记录；集合空了会一起删掉（分享链接随之失效）。
+删除 B2 对象 + D1 记录；集合空了会一起删掉（分享链接随之失效）。
 
 ### `PATCH /api/admin/files/:id/expiry`
 ```json
@@ -75,11 +75,11 @@
 ```
 
 ### `GET /api/admin/files/:id/download`
-`302` 跳转到 R2 预签名下载地址（1 小时有效）。
+`302` 跳转到 B2 预签名下载地址（1 小时有效）。
 
 ---
 
-## 上传（分片直传 R2）
+## 上传（分片直传 Backblaze B2）
 
 ### `POST /api/admin/uploads/init`
 ```json
@@ -102,7 +102,7 @@
 ### `POST /api/admin/uploads/:id/parts/presign`
 ```json
 {"partNumbers":[1,2,3]}
-→ {"ok":true,"parts":[{"partNumber":1,"method":"PUT","url":"https://<acct>.r2.cloudflarestorage.com/...","expiresIn":900}],"expiresIn":900}
+→ {"ok":true,"parts":[{"partNumber":1,"method":"PUT","url":"https://s3.us-east-005.backblazeb2.com/clouddrop-files/objects/...","expiresIn":900}],"expiresIn":900}
 ```
 URL 15 分钟有效。App 直接把分片 PUT 到这个地址，**不经过 Worker**。
 
@@ -120,7 +120,7 @@ URL 15 分钟有效。App 直接把分片 PUT 到这个地址，**不经过 Work
 ```
 服务端会：
 1. 校验分片数量、连续性、每片大小、总字节数
-2. 真实模式下再用 `ListParts` 核对 R2 上的 ETag 与总大小
+2. 真实模式下再用 `ListParts` 核对 B2 上的 ETag 与总大小
 3. 调 `CompleteMultipartUpload`
 4. 若文件还没有集合，自动创建并返回分享链接
 
@@ -158,10 +158,10 @@ URL 15 分钟有效。App 直接把分片 PUT 到这个地址，**不经过 Work
  "downloadBase":"/api/public/share/<token>/files"}
 ```
 错误：`404 SHARE_NOT_FOUND`、`410 SHARE_REVOKED`、`410 SHARE_EXPIRED`、`410 SHARE_EMPTY`。
-响应**不含** `object_key`、R2 凭据或任何内部路径。
+响应**不含** `object_key`、B2 凭据或任何内部路径。
 
 ### `GET /api/public/share/:token/files/:fileId/download`
-`302` 到 R2 预签名下载地址（1 小时）。文件过期或分享撤销 → 410。
+`302` 到 B2 预签名下载地址（1 小时）。文件过期或分享撤销 → 410。
 
 ---
 
