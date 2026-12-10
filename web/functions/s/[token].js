@@ -27,6 +27,10 @@ export async function onRequestGet({ request, env, params }) {
   html = html.replace(scriptTag, injection + scriptTag);
 
   const headers = new Headers(asset.headers);
+  // HTML 已注入 token，长度、ETag 和压缩状态都已改变，不能沿用原静态资源头。
+  headers.delete('content-length');
+  headers.delete('content-encoding');
+  headers.delete('etag');
   headers.set('content-type', 'text/html; charset=utf-8');
   headers.set('cache-control', 'no-store');
   headers.set('x-content-type-options', 'nosniff');
