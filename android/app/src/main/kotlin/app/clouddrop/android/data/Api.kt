@@ -391,6 +391,17 @@ class ApiClient(private val settings: AppSettings, private val secureStore: Secu
         )
     }
 
+    suspend fun rotateShare(collectionId: String): ShareInfo {
+        val safeId = java.net.URLEncoder.encode(collectionId, "UTF-8")
+        val text = execute(buildRequest("POST", "/api/admin/shares/$safeId/rotate"))
+        val o = JSONObject(text).optJSONObject("share") ?: JSONObject()
+        return ShareInfo(
+            collectionId = o.optString("id").takeIf { it.isNotBlank() },
+            token = o.optString("token").takeIf { it.isNotBlank() },
+            url = o.optString("url").takeIf { it.isNotBlank() },
+        )
+    }
+
     suspend fun revokeShare(collectionId: String) {
         execute(buildRequest("DELETE", "/api/admin/shares/$collectionId"))
     }
