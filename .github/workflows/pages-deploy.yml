@@ -172,7 +172,7 @@ jobs:
             done
             echo "::error::$label failed after retries (last HTTP ${status:-000})"
             if [ -f "$output.headers" ]; then grep -i '^location:' "$output.headers" || true; fi
-    if [ -f "$output" ]; then head -c 600 "$output" || true; fi
+            if [ -f "$output" ]; then head -c 600 "$output" || true; fi
             return 1
           }
 
