@@ -3,7 +3,7 @@ import { requireAdmin, hashIp, issueToken, verifyPassword } from './auth.js';
 import { runCleanup } from './cleanup.js';
 import { fail, json, ok, randomToken, safeLog, sha256hex } from './util.js';
 import { quotaSnapshot, getSetting, setSetting } from './settings.js';
-import { isLocalMode, localPutPart } from './r2.js';
+import { b2Config, isLocalMode, localPutPart } from './r2.js';
 import {
   handleAbort,
   handleComplete,
@@ -40,13 +40,17 @@ async function handleHealth(env) {
     db = 'error';
   }
   const localMode = isLocalMode(env);
-  const storageStatus = localMode
-    ? 'local'
-    : env.B2_ENDPOINT && env.B2_REGION && env.B2_BUCKET_NAME && env.B2_ACCESS_KEY_ID && env.B2_SECRET_ACCESS_KEY
-      ? 'configured'
-      : 'missing';
+  let storageStatus = localMode ? 'local' : 'missing';
+  if (!localMode) {
+    try {
+      b2Config(env);
+      storageStatus = 'configured';
+    } catch {
+      storageStatus = 'missing';
+    }
+  }
   return json({
-    ok: db === 'ok',
+    ok: db === 'ok' && storageStatus !== 'missing',
     service: 'clouddrop-api',
     version: env.APP_VERSION || '1.0.0',
     time: Date.now(),
