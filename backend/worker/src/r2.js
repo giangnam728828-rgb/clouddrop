@@ -47,7 +47,7 @@ export function safeObjectKey(fileId, originalName) {
 }
 
 async function s3Fetch(env, { method, key, query = {}, body = null, headers = {} }) {
-  const cfg = r2Config(env);
+  const cfg = b2Config(env);
   const path = `/${cfg.bucket}/${key}`;
   const signed = await signRequest({
     host: cfg.host,
@@ -199,7 +199,7 @@ export async function headObject(env, key) {
 /** 生成上传分片的预签名 URL（15 分钟） */
 export async function presignPartUrl(env, key, uploadId, partNumber) {
   if (isLocalMode(env)) return null; // 本地模式走 Worker 自己的 /api/dev/put
-  const cfg = r2Config(env);
+  const cfg = b2Config(env);
   const ttl = Number(env.UPLOAD_URL_TTL_SECONDS || 900);
   return presign({
     host: cfg.host,
@@ -216,7 +216,7 @@ export async function presignPartUrl(env, key, uploadId, partNumber) {
 /** 生成下载的预签名 URL（1 小时） */
 export async function presignDownloadUrl(env, key, fileName, inline) {
   if (isLocalMode(env)) return null;
-  const cfg = r2Config(env);
+  const cfg = b2Config(env);
   const ttl = Number(env.DOWNLOAD_URL_TTL_SECONDS || 3600);
   const safeName = String(fileName || 'download').replace(/[^\w.\-\u4e00-\u9fff ]+/g, '_');
   const disposition = `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(safeName)}`;
