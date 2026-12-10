@@ -89,8 +89,10 @@
  "expiresAt":1735689600000,"collectionId":"col_可选"}
 → {"ok":true,"sessionId":"ups_...","fileId":"file_...","uploadId":"...",
    "partSize":67108864,"totalParts":16,"lastPartSize":67108864,
-   "partMode":"r2","expiresAt":... // r2 是旧版兼容枚举，生产实际使用 B2 S3}
+   "partMode":"r2","expiresAt":...}
 ```
+
+> `partMode: "r2"` 是旧版兼容枚举，生产实际使用 Backblaze B2 S3 兼容接口。
 - 分片规则：默认 64 MiB；`ceil(size/64MiB) > max_upload_parts` 时按 `size/maxParts` 向上取整到 8 MiB 倍数（≥5 MiB）
 - 创建前**原子预占配额**，超额返回 `409 STORAGE_QUOTA_EXCEEDED`（含 `usedBytes/limitBytes/requestedBytes`）
 
