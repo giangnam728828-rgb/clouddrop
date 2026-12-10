@@ -36,7 +36,7 @@ jobs:
           API_BASE="$(node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const source = fs.readFileSync('src/assets/config.js', 'utf8');
-          const match = source.match(/window\.CLOUDDROP_API_BASE\s*=\s*["']([^"']+)["']/);
+          const match = source.match(/window\\.CLOUDDROP_API_BASE\\s*=\\s*["']([^"']+)["']/);
           if (!match) throw new Error('src/assets/config.js 中未找到 CLOUDDROP_API_BASE');
           const url = new URL(match[1]);
           if (url.protocol !== 'https:' || url.hostname !== 'clouddrop-api.2127795416.workers.dev' || !['', '/'].includes(url.pathname)) {
@@ -61,9 +61,9 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
-          grep -F "window.CLOUDDROP_API_BASE = \"$API_BASE\";" dist/assets/config.js
+          grep -F "window.CLOUDDROP_API_BASE = \\"$API_BASE\\";" dist/assets/config.js
 
-      - name: 确保 Pages 项目存在（存在则复用）
+      - name: 检查 Pages 项目（存在则复用，不存在才创建）
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -71,29 +71,43 @@ jobs:
           set -euo pipefail
           : "${CLOUDFLARE_API_TOKEN:?缺少 CLOUDFLARE_API_TOKEN}"
           : "${CLOUDFLARE_ACCOUNT_ID:?缺少 CLOUDFLARE_ACCOUNT_ID}"
-          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects"
-          curl --fail --silent --show-error             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN"             "$API?per_page=100" > "$RUNNER_TEMP/pages-projects.json"
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/clouddrop"
+          HTTP_STATUS="$(curl --silent --show-error --output "$RUNNER_TEMP/pages-project.json" --write-out '%{http_code}' --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API")"
 
-          PROJECT_STATUS="$(node -e '
-            const fs = require("node:fs");
-            const data = JSON.parse(fs.readFileSync(0, "utf8"));
-            if (!data.success) throw new Error("Cloudflare Pages 项目列表查询失败");
-            const project = (data.result || []).find((p) => p.name === "clouddrop");
-            if (!project) process.stdout.write("missing");
-            else if (project.production_branch !== "main") throw new Error("现有 Pages 项目的 production branch 不是 main；为避免覆盖，停止部署");
-            else process.stdout.write("exists");
-          ' < "$RUNNER_TEMP/pages-projects.json")"
-
-          if [ "$PROJECT_STATUS" = "missing" ]; then
-            curl --fail --silent --show-error --request POST "$API"               --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN"               --header "Content-Type: application/json"               --data '{"name":"clouddrop","production_branch":"main"}' > "$RUNNER_TEMP/pages-create.json"
+          if [ "$HTTP_STATUS" = "200" ]; then
             node -e '
               const fs = require("node:fs");
-              const data = JSON.parse(fs.readFileSync(0, "utf8"));
-              if (!data.success || data.result?.name !== "clouddrop") throw new Error("创建 Pages 项目失败");
-              console.log("Pages project created: clouddrop");
-            ' < "$RUNNER_TEMP/pages-create.json"
+              const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              if (!data.success || data.result?.name !== "clouddrop") throw new Error("Cloudflare Pages 项目响应不符合预期");
+              if (data.result.production_branch !== "main") throw new Error("现有 Pages 项目的 production branch 不是 main；为避免覆盖，停止部署");
+              console.log("Pages project exists; reusing clouddrop (production branch: main).");
+            ' "$RUNNER_TEMP/pages-project.json"
+          elif [ "$HTTP_STATUS" = "404" ]; then
+            CREATE_STATUS="$(curl --silent --show-error --output "$RUNNER_TEMP/pages-create.json" --write-out '%{http_code}' --request POST "$API" --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" --header "Content-Type: application/json" --data '{"name":"clouddrop","production_branch":"main"}')"
+            if [ "$CREATE_STATUS" != "200" ]; then
+              node -e '
+                const fs = require("node:fs");
+                const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+                const details = (d.errors || []).map(e => ({ code: e.code, message: e.message }));
+                console.error(JSON.stringify({ http: process.argv[2], errors: details }));
+              ' "$RUNNER_TEMP/pages-create.json" "$CREATE_STATUS"
+              exit 1
+            fi
+            node -e '
+              const fs = require("node:fs");
+              const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              if (!d.success || d.result?.name !== "clouddrop") throw new Error("Cloudflare Pages 项目创建响应不符合预期");
+              console.log("Pages project created: clouddrop (production branch: main).");
+            ' "$RUNNER_TEMP/pages-create.json"
           else
-            echo "Pages project already exists; reusing it."
+            node -e '
+              const fs = require("node:fs");
+              let d = {};
+              try { d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch {}
+              const details = (d.errors || []).map(e => ({ code: e.code, message: e.message }));
+              console.error(JSON.stringify({ http: process.argv[2], errors: details }));
+            ' "$RUNNER_TEMP/pages-project.json" "$HTTP_STATUS"
+            exit 1
           fi
 
       - name: 部署到 Cloudflare Pages
@@ -109,7 +123,7 @@ jobs:
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 https://clouddrop.pages.dev/ > "$RUNNER_TEMP/pages-home.html"
           grep -q 'CloudDrop' "$RUNNER_TEMP/pages-home.html"
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 https://clouddrop.pages.dev/assets/config.js > "$RUNNER_TEMP/pages-config.js"
-          grep -F "window.CLOUDDROP_API_BASE = \"$API_BASE\";" "$RUNNER_TEMP/pages-config.js"
+          grep -F "window.CLOUDDROP_API_BASE = \\"$API_BASE\\";" "$RUNNER_TEMP/pages-config.js"
           curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 https://clouddrop.pages.dev/s/smoke-check-not-a-real-token > "$RUNNER_TEMP/pages-share-route.html"
           grep -q '/assets/share.js' "$RUNNER_TEMP/pages-share-route.html"
           echo "Pages production smoke checks passed."
