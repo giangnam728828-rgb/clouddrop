@@ -222,7 +222,12 @@ async function copyLink(btn) {
 
 async function load() {
   renderLoading();
-  const token = location.pathname.replace(/^\/s\//, '').replace(/\/+$/, '');
+  // Pages 的 /s/* 静态重写会把请求交给 s.html。
+  // 优先读取 _redirects 传入的 query token；同时兼容历史上只保留 /s/:token 的地址。
+  const queryToken = new URLSearchParams(location.search).get('token');
+  const pathMatch = location.pathname.match(/\/s\/([^/]+)\/?$/);
+  let token = queryToken || (pathMatch ? pathMatch[1] : '');
+  try { token = decodeURIComponent(token); } catch { /* 保留原值，后续由 API 返回明确错误 */ }
   state.token = token;
   if (!token) {
     renderError({ icon: '🔗', title: '缺少分享密钥', detail: '请使用完整的分享链接打开。' });
@@ -258,8 +263,10 @@ async function load() {
     renderError({ icon: '🚫', title: '链接已被撤销', detail: '分享者已撤销这个链接，任何人都无法再访问。' });
   } else if (code === 'SHARE_EMPTY') {
     renderError({ icon: '📭', title: '文件已全部过期', detail: '这个分享里已经没有可下载的文件了。' });
+  } else if (res.status === 404 && code === 'SHARE_NOT_FOUND') {
+    renderError({ icon: '❓', title: '链接不存在', detail: '服务器没有找到这条分享密钥对应的记录。请从 CloudDrop 文件页重新生成链接。' });
   } else if (res.status === 404) {
-    renderError({ icon: '❓', title: '链接不存在', detail: '分享密钥无效，或该分享已被删除。' });
+    renderError({ icon: '⚠️', title: '分享服务地址异常', detail: `接口返回 HTTP 404（${code}）：${message}` });
   } else {
     renderError({ icon: '⚠️', title: '无法打开分享', detail: message });
   }
