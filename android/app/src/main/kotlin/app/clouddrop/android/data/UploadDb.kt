@@ -123,6 +123,17 @@ class UploadDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_V
     }
 
     @Synchronized
+    fun updateShareForFile(fileId: String, collectionId: String, url: String, token: String?) {
+        val values = ContentValues().apply {
+            put("collection_id", collectionId)
+            put("share_url", url)
+            if (token == null) putNull("share_token") else put("share_token", token)
+            put("updated_at", System.currentTimeMillis())
+        }
+        writableDatabase.update(TABLE_TASKS, values, "file_id = ?", arrayOf(fileId))
+    }
+
+    @Synchronized
     fun clearFinished() {
         val ids = tasksWithStatus(UploadTask.STATUS_COMPLETED, UploadTask.STATUS_CANCELED).map { it.id }
         for (id in ids) deleteTask(id)
