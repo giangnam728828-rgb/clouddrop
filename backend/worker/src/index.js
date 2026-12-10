@@ -236,7 +236,7 @@ async function handleDevGet(env, fileId) {
     .first();
   if (!file) return fail('FILE_NOT_FOUND', '文件不存在', 404);
   const obj = await env.BUCKET.get(file.object_key);
-  if (!obj) return fail('OBJECT_MISSING', 'R2 对象不存在', 404);
+  if (!obj) return fail('OBJECT_MISSING', '本地模拟对象不存在', 404);
   const filename = String(file.original_name || 'download').replace(/[^\w.\-\u4e00-\u9fff ]+/g, '_');
   return new Response(obj.body, {
     status: 200,
