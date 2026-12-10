@@ -70,7 +70,7 @@ apksigner verify --print-certs app-release.apk | grep SHA-256
 | 现象 | 处理 |
 |---|---|
 | 登录提示「密码错误」 | 检查 Worker 的 `ADMIN_PASSWORD_HASH` 是否用 `scripts/hash-password.mjs` 生成 |
-| 上传卡在 0% | 检查手机网络；分片直连 R2，需要能访问 `*.r2.cloudflarestorage.com` |
+| 上传卡在 0% | 检查手机网络；分片直连 Backblaze B2，需要能访问 `*.backblazeb2.com` |
 | 提示「登录已失效」 | 重新在设置里登录（会话 30 天过期） |
 | 断网后任务变「已暂停」 | 正常，网络恢复会自动续传；也可手动点「继续」 |
 | 空间不足 | 到文件页删除旧文件，或在设置里查看当前占用 |
