@@ -247,7 +247,7 @@ fun HomeScreen(
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusChip(if (health.ok) "服务正常" else "数据库异常", if (health.ok) Tone.Good else Tone.Bad)
-                    StatusChip(if (health.r2 == "configured") "R2 已配置" else "R2 未配置", if (health.r2 == "configured") Tone.Good else Tone.Warn)
+                    StatusChip(if (health.r2 == "configured") "B2 已配置" else "B2 未配置", if (health.r2 == "configured") Tone.Good else Tone.Warn)
                 }
                 MetaRow("服务版本", health.version)
                 MetaRow("数据库", health.db)

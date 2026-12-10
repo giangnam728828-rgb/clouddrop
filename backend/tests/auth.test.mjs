@@ -44,8 +44,19 @@ test('会话令牌：签发→校验，篡改被拒', async () => {
 });
 
 test('会话令牌：过期即失效', async () => {
-  const { token } = await issueToken(env, 'sid-2', -1);
-  assert.equal(await parseToken(env, token), null);
+  const now = Date.now();
+  const payload = b64url(
+    new TextEncoder().encode(JSON.stringify({ sid: 'sid-2', iat: now - 2000, exp: now - 1000, v: 1 })),
+  );
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(env.SESSION_SECRET),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const signature = b64url(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload))));
+  assert.equal(await parseToken(env, `v1.${payload}.${signature}`), null);
 });
 
 test('会话令牌：畸形输入不抛异常', async () => {

@@ -3,7 +3,7 @@ import { requireAdmin, hashIp, issueToken, verifyPassword } from './auth.js';
 import { runCleanup } from './cleanup.js';
 import { fail, json, ok, randomToken, safeLog, sha256hex } from './util.js';
 import { quotaSnapshot, getSetting, setSetting } from './settings.js';
-import { isLocalMode, localPutPart } from './r2.js';
+import { b2Config, isLocalMode, localPutPart } from './r2.js';
 import {
   handleAbort,
   handleComplete,
@@ -39,15 +39,25 @@ async function handleHealth(env) {
   } catch {
     db = 'error';
   }
-  const r2 = env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY ? 'configured' : 'missing';
+  const localMode = isLocalMode(env);
+  let storageStatus = localMode ? 'local' : 'missing';
+  if (!localMode) {
+    try {
+      b2Config(env);
+      storageStatus = 'configured';
+    } catch {
+      storageStatus = 'missing';
+    }
+  }
   return json({
-    ok: db === 'ok',
+    ok: db === 'ok' && storageStatus !== 'missing',
     service: 'clouddrop-api',
     version: env.APP_VERSION || '1.0.0',
     time: Date.now(),
     db,
-    r2,
-    localMode: isLocalMode(env),
+    r2: storageStatus === 'local' ? 'configured' : storageStatus,
+    storage: { provider: localMode ? 'local-r2-emulator' : 'backblaze-b2', status: storageStatus },
+    localMode,
   });
 }
 
@@ -226,7 +236,7 @@ async function handleDevGet(env, fileId) {
     .first();
   if (!file) return fail('FILE_NOT_FOUND', '文件不存在', 404);
   const obj = await env.BUCKET.get(file.object_key);
-  if (!obj) return fail('OBJECT_MISSING', 'R2 对象不存在', 404);
+  if (!obj) return fail('OBJECT_MISSING', '本地模拟对象不存在', 404);
   const filename = String(file.original_name || 'download').replace(/[^\w.\-\u4e00-\u9fff ]+/g, '_');
   return new Response(obj.body, {
     status: 200,

@@ -3,13 +3,13 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "CloudDrop Cloudflare Worker（Workers + D1 + R2）",
+  "description": "CloudDrop Cloudflare Worker（Workers + D1 + Backblaze B2）",
   "scripts": {
-    "dev": "wrangler dev --local --port 8787 --var DEV_LOCAL_R2:1",
+    "dev": "wrangler dev --env local --local --port 8787 --var DEV_LOCAL_R2:1",
     "deploy": "wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply clouddrop --local",
     "db:migrate": "wrangler d1 migrations apply clouddrop --remote",
-    "test": "node --test tests/",
+    "test": "node --test tests/*.test.mjs",
     "hash-password": "node scripts/hash-password.mjs"
   },
   "devDependencies": {

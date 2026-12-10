@@ -15,7 +15,9 @@
 ### `GET /api/health`
 ```json
 {"ok":true,"service":"clouddrop-api","version":"1.0.0","time":1730000000000,
- "db":"ok","r2":"configured","localMode":false}
+ "db":"ok","r2":"configured","storage":{"provider":"backblaze-b2","status":"configured"},"localMode":false}
+
+> `r2` 是为兼容旧版 App 保留的字段；生产对象存储实际为 Backblaze B2。以 `storage.provider` 和 `storage.status` 为准。
 ```
 
 ---
@@ -50,7 +52,7 @@
 ```
 
 ### `GET /api/admin/settings` / `PATCH /api/admin/settings`
-可改：`max_active_storage_bytes`、`max_file_size_bytes`、`max_upload_parts`、`r2_daily_class_a_alert`。
+可改：`max_active_storage_bytes`、`max_file_size_bytes`、`max_upload_parts`、`r2_daily_class_a_alert`。其中 `r2` / `r2_daily_class_a_alert` 是历史兼容字段，计数仅为应用侧操作估算，不是 Backblaze 账单或 Class A/B 的精确用量。
 
 ---
 
@@ -67,7 +69,7 @@
 ```
 
 ### `DELETE /api/admin/files/:id`
-删除 R2 对象 + D1 记录；集合空了会一起删掉（分享链接随之失效）。
+删除 B2 对象 + D1 记录；集合空了会一起删掉（分享链接随之失效）。
 
 ### `PATCH /api/admin/files/:id/expiry`
 ```json
@@ -75,11 +77,11 @@
 ```
 
 ### `GET /api/admin/files/:id/download`
-`302` 跳转到 R2 预签名下载地址（1 小时有效）。
+`302` 跳转到 B2 预签名下载地址（1 小时有效）。
 
 ---
 
-## 上传（分片直传 R2）
+## 上传（分片直传 Backblaze B2）
 
 ### `POST /api/admin/uploads/init`
 ```json
@@ -89,6 +91,8 @@
    "partSize":67108864,"totalParts":16,"lastPartSize":67108864,
    "partMode":"r2","expiresAt":...}
 ```
+
+> `partMode: "r2"` 是旧版兼容枚举，生产实际使用 Backblaze B2 S3 兼容接口。
 - 分片规则：默认 64 MiB；`ceil(size/64MiB) > max_upload_parts` 时按 `size/maxParts` 向上取整到 8 MiB 倍数（≥5 MiB）
 - 创建前**原子预占配额**，超额返回 `409 STORAGE_QUOTA_EXCEEDED`（含 `usedBytes/limitBytes/requestedBytes`）
 
@@ -102,7 +106,7 @@
 ### `POST /api/admin/uploads/:id/parts/presign`
 ```json
 {"partNumbers":[1,2,3]}
-→ {"ok":true,"parts":[{"partNumber":1,"method":"PUT","url":"https://<acct>.r2.cloudflarestorage.com/...","expiresIn":900}],"expiresIn":900}
+→ {"ok":true,"parts":[{"partNumber":1,"method":"PUT","url":"https://s3.us-east-005.backblazeb2.com/clouddrop-files/objects/...","expiresIn":900}],"expiresIn":900}
 ```
 URL 15 分钟有效。App 直接把分片 PUT 到这个地址，**不经过 Worker**。
 
@@ -120,7 +124,7 @@ URL 15 分钟有效。App 直接把分片 PUT 到这个地址，**不经过 Work
 ```
 服务端会：
 1. 校验分片数量、连续性、每片大小、总字节数
-2. 真实模式下再用 `ListParts` 核对 R2 上的 ETag 与总大小
+2. 真实模式下再用 `ListParts` 核对 B2 上的 ETag 与总大小
 3. 调 `CompleteMultipartUpload`
 4. 若文件还没有集合，自动创建并返回分享链接
 
@@ -158,10 +162,10 @@ URL 15 分钟有效。App 直接把分片 PUT 到这个地址，**不经过 Work
  "downloadBase":"/api/public/share/<token>/files"}
 ```
 错误：`404 SHARE_NOT_FOUND`、`410 SHARE_REVOKED`、`410 SHARE_EXPIRED`、`410 SHARE_EMPTY`。
-响应**不含** `object_key`、R2 凭据或任何内部路径。
+响应**不含** `object_key`、B2 凭据或任何内部路径。
 
 ### `GET /api/public/share/:token/files/:fileId/download`
-`302` 到 R2 预签名下载地址（1 小时）。文件过期或分享撤销 → 410。
+`302` 到 B2 预签名下载地址（1 小时）。文件过期或分享撤销 → 410。
 
 ---
 

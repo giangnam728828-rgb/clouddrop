@@ -1,31 +1,37 @@
-// R2 访问层：S3 兼容 API（真实模式） + 本地开发模式（wrangler dev，使用 R2 绑定）
+// Backblaze B2 访问层：S3 兼容 API（真实模式） + 本地开发模式（wrangler dev，使用本地 R2 模拟绑定）
 import { presign, signRequest } from './sigv4.js';
 import { MiB } from './parts.js';
 
-export function r2Config(env) {
-  const accountId = env.R2_ACCOUNT_ID;
-  const accessKeyId = env.R2_ACCESS_KEY_ID;
-  const secretAccessKey = env.R2_SECRET_ACCESS_KEY;
-  const bucket = env.R2_BUCKET_NAME || 'clouddrop-files';
-  if (!accountId || !accessKeyId || !secretAccessKey) {
-    throw new Error('R2_CREDENTIALS_MISSING');
+export function b2Config(env) {
+  const endpoint = String(env.B2_ENDPOINT || '').trim();
+  const region = String(env.B2_REGION || '').trim();
+  const accessKeyId = env.B2_ACCESS_KEY_ID;
+  const secretAccessKey = env.B2_SECRET_ACCESS_KEY;
+  const bucket = env.B2_BUCKET_NAME || 'clouddrop-files';
+
+  if (!endpoint || !region) throw new Error('B2_ENDPOINT_OR_REGION_MISSING');
+  if (!accessKeyId || !secretAccessKey) throw new Error('B2_CREDENTIALS_MISSING');
+
+  let parsed;
+  try {
+    parsed = new URL(endpoint.includes('://') ? endpoint : `https://${endpoint}`);
+  } catch {
+    throw new Error('B2_ENDPOINT_INVALID');
   }
-  return {
-    accountId,
-    host: `${accountId}.r2.cloudflarestorage.com`,
-    accessKeyId,
-    secretAccessKey,
-    bucket,
-  };
+  const expectedHost = `s3.${region}.backblazeb2.com`;
+  if (parsed.protocol !== 'https:' || parsed.host !== expectedHost || parsed.pathname !== '/' || parsed.search) {
+    throw new Error('B2_ENDPOINT_REGION_MISMATCH');
+  }
+  return { host: parsed.host, region, accessKeyId, secretAccessKey, bucket };
 }
 
-/** 本地开发模式：DEV_LOCAL_R2=1 时用 R2 绑定模拟分片（生产必须为 0） */
+/** 本地开发模式：DEV_LOCAL_R2=1 时用本地 R2 模拟绑定模拟分片（生产必须为 0） */
 export function isLocalMode(env) {
   return String(env.DEV_LOCAL_R2 || '0') === '1';
 }
 
 export function objectPath(env, key) {
-  const cfg = r2Config(env);
+  const cfg = b2Config(env);
   return `/${cfg.bucket}/${key}`;
 }
 
@@ -41,7 +47,7 @@ export function safeObjectKey(fileId, originalName) {
 }
 
 async function s3Fetch(env, { method, key, query = {}, body = null, headers = {} }) {
-  const cfg = r2Config(env);
+  const cfg = b2Config(env);
   const path = `/${cfg.bucket}/${key}`;
   const signed = await signRequest({
     host: cfg.host,
@@ -52,6 +58,7 @@ async function s3Fetch(env, { method, key, query = {}, body = null, headers = {}
     headers,
     accessKeyId: cfg.accessKeyId,
     secretAccessKey: cfg.secretAccessKey,
+    region: cfg.region,
   });
   const init = { method, headers: signed.headers };
   if (method !== 'GET' && method !== 'HEAD' && body != null) init.body = signed.body;
@@ -142,13 +149,13 @@ export async function listParts(env, key, uploadId) {
 
 export async function completeMultipart(env, key, uploadId, parts) {
   const body =
-    '<CompleteMultipartUpload>' +
+    '<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">' +
     parts
       .map(
         (p) =>
-          `<Part><PartNumber>${Number(p.partNumber)}</PartNumber><ETag>"${xmlEscape(
-            String(p.etag).replace(/^"|"$/g, ''),
-          )}"</ETag></Part>`,
+          `<Part><ETag>${xmlEscape(String(p.etag).replace(/^"|"$/g, ''))}</ETag><PartNumber>${Number(
+            p.partNumber,
+          )}</PartNumber></Part>`,
       )
       .join('') +
     '</CompleteMultipartUpload>';
@@ -192,7 +199,7 @@ export async function headObject(env, key) {
 /** 生成上传分片的预签名 URL（15 分钟） */
 export async function presignPartUrl(env, key, uploadId, partNumber) {
   if (isLocalMode(env)) return null; // 本地模式走 Worker 自己的 /api/dev/put
-  const cfg = r2Config(env);
+  const cfg = b2Config(env);
   const ttl = Number(env.UPLOAD_URL_TTL_SECONDS || 900);
   return presign({
     host: cfg.host,
@@ -201,6 +208,7 @@ export async function presignPartUrl(env, key, uploadId, partNumber) {
     query: { partNumber: String(partNumber), uploadId },
     accessKeyId: cfg.accessKeyId,
     secretAccessKey: cfg.secretAccessKey,
+    region: cfg.region,
     expiresIn: ttl,
   });
 }
@@ -208,7 +216,7 @@ export async function presignPartUrl(env, key, uploadId, partNumber) {
 /** 生成下载的预签名 URL（1 小时） */
 export async function presignDownloadUrl(env, key, fileName, inline) {
   if (isLocalMode(env)) return null;
-  const cfg = r2Config(env);
+  const cfg = b2Config(env);
   const ttl = Number(env.DOWNLOAD_URL_TTL_SECONDS || 3600);
   const safeName = String(fileName || 'download').replace(/[^\w.\-\u4e00-\u9fff ]+/g, '_');
   const disposition = `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(safeName)}`;
@@ -219,6 +227,7 @@ export async function presignDownloadUrl(env, key, fileName, inline) {
     query: { 'response-content-disposition': disposition },
     accessKeyId: cfg.accessKeyId,
     secretAccessKey: cfg.secretAccessKey,
+    region: cfg.region,
     expiresIn: ttl,
   });
 }

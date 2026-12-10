@@ -27,7 +27,7 @@ export async function runCleanup(env) {
     errors: [],
   };
 
-  // 1) 逻辑已过期的文件 → 物理删除 R2 对象 + 删除 D1 记录
+  // 1) 逻辑已过期的文件 → 物理删除 B2 对象 + 删除 D1 记录
   const expired = await env.DB.prepare(
     "SELECT id, object_key, collection_id FROM files WHERE status = 'ready' AND expires_at IS NOT NULL AND expires_at <= ?1 LIMIT 200",
   )
@@ -129,7 +129,7 @@ export async function runCleanup(env) {
     .run();
   summary.prunedAdminSessions = Number(p4.meta?.changes || 0);
 
-  // 9) R2 用量记录（90 天）
+  // 9) 对象存储用量记录（90 天）
   await env.DB.prepare('DELETE FROM r2_usage WHERE day < ?1')
     .bind(new Date(ts - 90 * 24 * 3600 * 1000).toISOString().slice(0, 10))
     .run();

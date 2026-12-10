@@ -223,9 +223,9 @@ fun SettingsScreen(vm: SettingsViewModel) {
                 MetaRow("已用", formatBytes(stats.usedBytes))
                 MetaRow("上限", formatBytes(stats.limitBytes))
                 MetaRow("文件数", "${stats.readyFiles}")
-                MetaRow("R2 Class A（今日）", "${stats.r2ClassA}")
+                MetaRow("对象存储写操作（今日）", "${stats.r2ClassA}")
                 if (stats.r2Alert) {
-                    Text("R2 操作次数偏高，请留意免费额度", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text("应用侧存储写操作计数偏高，请到 Backblaze 控制台核对实际用量与费用", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -248,7 +248,7 @@ fun SettingsScreen(vm: SettingsViewModel) {
             MetaRow("版本", "1.0.0" + if (state.version.isBlank()) "" else "（服务端 ${state.version}）")
             MetaRow("包名", "app.clouddrop.android")
             Text(
-                "CloudDrop 是零预算自托管方案：Workers + D1 + R2 + Pages 免费额度内运行。" +
+                "CloudDrop 使用 Workers + D1 + Backblaze B2 + Pages；各服务有免费额度，超出额度可能收费。" +
                     "应用级额度保护不等于 Cloudflare 账户账单硬上限，请自行留意控制台用量。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

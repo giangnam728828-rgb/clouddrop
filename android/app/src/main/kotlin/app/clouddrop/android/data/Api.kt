@@ -346,14 +346,20 @@ class ApiClient(private val settings: AppSettings, private val secureStore: Secu
         execute(buildRequest("POST", "/api/admin/uploads/$sessionId/abort"))
     }
 
-    /** 直传一个分片：URL 由 Worker 预签名，字节直接进 R2/本地存储 */
-    suspend fun uploadPart(url: String, body: RequestBody): String {
+    /** 直传一个分片：URL 由 Worker 预签名，字节直接进 B2/本地存储。S3 ETag 在响应头中。 */
+    suspend fun uploadPart(url: String, body: RequestBody): String = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).put(body).build()
-        val text = execute(request, useTransferClient = true)
-        return try {
-            JSONObject(text).optString("etag")
-        } catch (t: Throwable) {
-            ""
+        transferClient.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw parseError(response.code, text)
+
+            val headerEtag = response.header("ETag")
+                ?.trim()
+                ?.removeSurrounding("\"")
+                ?.takeIf { it.isNotBlank() }
+            headerEtag ?: runCatching {
+                JSONObject(text).optString("etag").takeIf { it.isNotBlank() }
+            }.getOrNull() ?: throw IllegalStateException("UPLOAD_ETAG_MISSING")
         }
     }
 

@@ -110,7 +110,7 @@ export async function handleDelete(env, fileId) {
   try {
     await removeObjectBytes(env, file.object_key);
   } catch (e) {
-    return fail('R2_DELETE_FAILED', `删除 R2 对象失败：${String(e.message || e).slice(0, 200)}`, 502);
+    return fail('R2_DELETE_FAILED', `删除对象存储文件失败：${String(e.message || e).slice(0, 200)}`, 502);
   }
 
   // 物理删除记录，同步 D1
