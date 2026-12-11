@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -125,6 +126,7 @@ fun GlassBottomNavigation(
     val tabsBackdrop = rememberLayerBackdrop()
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
     val isDark = isSystemInDarkTheme()
+    val scheme = MaterialTheme.colorScheme
 
     Box(
         modifier = modifier
@@ -221,12 +223,12 @@ fun GlassBottomNavigation(
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = null,
-                                tint = Color(0xFFE0E7F1).copy(alpha = 0.86f),
+                                tint = scheme.onSurface.copy(alpha = 0.84f),
                                 modifier = Modifier.size(22.dp),
                             )
                             Text(
                                 text = item.label,
-                                color = Color(0xFFE0E7F1).copy(alpha = 0.86f),
+                                color = scheme.onSurface.copy(alpha = 0.84f),
                                 fontSize = 12.sp,
                                 lineHeight = 15.sp,
                             )
@@ -402,7 +404,7 @@ fun GlassBottomNavigation(
                         label = "nav-icon-scale-$index",
                     )
                     val tint by animateColorAsState(
-                        targetValue = if (focus > 0.72f) Color(0xFFBFE2FF) else Color(0xFFE0E7F1).copy(alpha = 0.82f),
+                        targetValue = if (focus > 0.72f) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.92f),
                         animationSpec = spring(dampingRatio = 0.9f, stiffness = 600f),
                         label = "nav-icon-tint-$index",
                     )
