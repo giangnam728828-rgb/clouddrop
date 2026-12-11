@@ -224,10 +224,6 @@ class UploadViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
 
-                        ),
-                    )
-                }
-
                 UploadScheduler.kickNow(getApplication())
                 UploadService.start(getApplication())
                 _state.update { it.copy(busy = false, items = emptyList(), groupName = "", error = null) }
