@@ -352,13 +352,14 @@ fun GlassBottomNavigation(
 
                                     val delta = change.positionChangeIgnoreConsumed()
                                     if (kotlin.math.abs(delta.x) > 0.25f) {
-                                        change.consume()
                                         fingerX = (fingerX + delta.x)
                                             .coerceIn(0f, size.width.toFloat())
                                         val next = (
                                             fingerX / size.width.coerceAtLeast(1) * items.size - 0.5f
                                         ).coerceIn(0f, items.lastIndex.toFloat())
                                         dragValue = next
+                                        // Keep the indicator visually in sync even before the
+                                        // system tap/slop threshold; consume only a real drag.
                                         dragUpdates.trySend(next)
                                         velocityTracker.addPosition(
                                             change.uptimeMillis,
@@ -370,6 +371,9 @@ fun GlassBottomNavigation(
                                         ) {
                                             movedHorizontally = true
                                             if (!longPressActivated) focusJob.cancel()
+                                        }
+                                        if (movedHorizontally || longPressActivated) {
+                                            change.consume()
                                         }
 
                                         val crossed = next.roundToInt()
@@ -419,7 +423,7 @@ fun GlassBottomNavigation(
                     )
                     val tint = if (selected) scheme.primary else scheme.onSurfaceVariant
                     val focusIndex = sliderPosition.value.roundToInt().coerceIn(items.indices)
-                    val lensFocused = pressProgress.value > 0.04f && index == focusIndex
+                    val lensFocused = pressProgress.value > 0.01f && index == focusIndex
 
                     Box(
                         modifier = Modifier
