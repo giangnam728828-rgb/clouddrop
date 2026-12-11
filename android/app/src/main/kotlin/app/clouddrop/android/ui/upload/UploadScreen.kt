@@ -14,7 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import app.clouddrop.android.ui.AnimatedButton as Button
-import androidx.compose.material3.FilterChip
+import app.clouddrop.android.ui.AnimatedFilterChip as FilterChip
 import androidx.compose.material3.MaterialTheme
 import app.clouddrop.android.ui.AnimatedOutlinedButton as OutlinedButton
 import androidx.compose.material3.OutlinedTextField
