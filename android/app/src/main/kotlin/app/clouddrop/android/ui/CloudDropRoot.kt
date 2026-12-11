@@ -34,6 +34,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.clouddrop.android.data.AppGraph
 import app.clouddrop.android.ui.files.FilesScreen
 import app.clouddrop.android.ui.files.FilesViewModel
 import app.clouddrop.android.ui.home.HomeScreen
@@ -100,6 +101,17 @@ fun CloudDropRoot() {
             nav.navigate("tasks") { launchSingleTop = true }
             homeVm.refresh()
             tasksVm.refresh()
+        }
+    }
+
+    // 上传任务在后台创建云端文件记录后，主动同步文件页；避免首次进入时请求过早而漏掉新文件。
+    LaunchedEffect(Unit) {
+        AppGraph.engine.changes.collect { taskId ->
+            val task = AppGraph.db.getTask(taskId)
+            if (task?.fileId != null) {
+                filesVm.refresh()
+                homeVm.refresh()
+            }
         }
     }
 
