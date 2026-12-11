@@ -121,7 +121,8 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(bottom = 118.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // 品牌
