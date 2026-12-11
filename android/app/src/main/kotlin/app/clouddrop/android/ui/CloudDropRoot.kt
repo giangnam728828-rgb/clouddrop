@@ -122,13 +122,13 @@ fun CloudDropRoot() {
     // Lumen's source/surface layout: the entire screen (including scrollable content)
     // is captured first; the dock is a sibling surface drawn over it, not Scaffold's
     // reserved bottom slot. This lets content visibly pass behind the glass.
-    GlassPageBackground {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(backdrop),
-            ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop),
+        ) {
+            GlassPageBackground {
                 NavHost(
                     navController = nav,
                     startDestination = "home",
@@ -170,8 +170,9 @@ fun CloudDropRoot() {
                     }
                 }
             }
+        }
 
-            if (showBottomBar) {
+        if (showBottomBar) {
                 GlassBottomNavigation(
                     items = NAV_ITEMS,
                     selectedRoute = currentRoute,
@@ -191,12 +192,11 @@ fun CloudDropRoot() {
                 )
             }
 
-            SnackbarHost(
-                hostState = snackbar,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (showBottomBar) 98.dp else 16.dp),
-            )
-        }
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (showBottomBar) 98.dp else 16.dp),
+        )
     }
 }
