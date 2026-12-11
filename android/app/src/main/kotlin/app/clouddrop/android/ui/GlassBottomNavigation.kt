@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -168,6 +169,29 @@ fun GlassBottomNavigation(
             val slotWidth = (maxWidth - 8.dp) / items.size
             val slotWidthPx = with(density) { slotWidth.toPx() }
 
+            // Always-visible selected capsule: a calm, slightly tinted surface in idle
+            // state, matching the grey indicator in KernelSU without hiding selection.
+            Box(
+                modifier = Modifier
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .padding(horizontal = 3.dp, vertical = 4.dp)
+                    .graphicsLayer {
+                        translationX = 4.dp.toPx() + sliderPosition.value * slotWidthPx
+                    }
+                    .clip(tabShape)
+                    .background(
+                        if (isDark) scheme.surfaceVariant.copy(alpha = 0.76f)
+                        else scheme.primary.copy(alpha = 0.105f)
+                    )
+                    .border(
+                        width = 0.65.dp,
+                        color = if (isDark) Color.White.copy(alpha = 0.09f)
+                        else scheme.primary.copy(alpha = 0.10f),
+                        shape = tabShape,
+                    ),
+            )
+
             if (pressProgress.value > 0.01f) {
                 // This sampling layer exists only while the user is dragging the dock.
                 // It is not composited or sampled during ordinary navigation.
@@ -219,15 +243,15 @@ fun GlassBottomNavigation(
                             effects = {
                                 val p = pressProgress.value
                                 lens(
-                                    13.dp.toPx() + 3.dp.toPx() * p,
-                                    16.dp.toPx() + 3.dp.toPx() * p,
-                                    chromaticAberration = false,
+                                    14.dp.toPx() * p,
+                                    23.dp.toPx() * p,
+                                    chromaticAberration = true,
                                 )
                             },
                             highlight = {
-                                Highlight.Default.copy(alpha = 0.58f + 0.22f * pressProgress.value)
+                                Highlight.Default.copy(alpha = 0.58f + 0.34f * pressProgress.value)
                             },
-                            shadow = { Shadow(alpha = 0.18f + 0.18f * pressProgress.value) },
+                            shadow = { Shadow(alpha = 0.18f + 0.24f * pressProgress.value) },
                             innerShadow = {
                                 InnerShadow(
                                     radius = 6.dp + 2.dp * pressProgress.value,
@@ -236,8 +260,10 @@ fun GlassBottomNavigation(
                             },
                             layerBlock = {
                                 translationX = 4.dp.toPx() + sliderPosition.value * slotWidthPx
-                                scaleX = 1f + 0.08f * pressProgress.value
-                                scaleY = 1f + 0.035f * pressProgress.value
+                                // A pronounced press magnification, inspired by KernelSU's
+                                // 78/56 pressed-to-idle indicator ratio.
+                                scaleX = 1f + 0.24f * pressProgress.value
+                                scaleY = 1f + 0.18f * pressProgress.value
                             },
                             onDrawSurface = {
                                 drawRect(
