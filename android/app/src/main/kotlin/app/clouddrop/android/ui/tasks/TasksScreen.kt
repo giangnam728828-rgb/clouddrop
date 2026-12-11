@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.clouddrop.android.data.AppGraph
-import app.clouddrop.android.data.TaskProgress
 import app.clouddrop.android.data.UploadTask
 import app.clouddrop.android.ui.MetaRow
 import app.clouddrop.android.ui.MetricTile
@@ -71,42 +70,52 @@ class TasksViewModel(app: android.app.Application) : androidx.lifecycle.AndroidV
     }
 
     fun pause(id: String) {
-        AppGraph.engine.pause(id)
-        refresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            AppGraph.engine.pause(id)
+            refresh()
+        }
     }
 
     fun resume(id: String) {
-        AppGraph.engine.resume(id)
-        UploadService.start(getApplication())
-        refresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            AppGraph.engine.resume(id)
+            UploadService.start(getApplication())
+            refresh()
+        }
     }
 
     fun cancel(id: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             AppGraph.engine.cancel(id)
             refresh()
         }
     }
 
     fun pauseAll() {
-        AppGraph.engine.pauseAll()
-        refresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            AppGraph.engine.pauseAll()
+            refresh()
+        }
     }
 
     fun resumeAll() {
-        AppGraph.engine.resumeAll()
-        UploadService.start(getApplication())
-        refresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            AppGraph.engine.resumeAll()
+            UploadService.start(getApplication())
+            refresh()
+        }
     }
 
     fun retry(id: String) {
-        AppGraph.engine.retry(id)
-        UploadService.start(getApplication())
-        refresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            AppGraph.engine.retry(id)
+            UploadService.start(getApplication())
+            refresh()
+        }
     }
 
     fun deleteRecord(id: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             // 仅清理本机任务历史，不触碰已上传的云端文件或分享链接。
             AppGraph.db.deleteTask(id)
             refresh()
@@ -114,7 +123,7 @@ class TasksViewModel(app: android.app.Application) : androidx.lifecycle.AndroidV
     }
 
     fun clearFinished() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             AppGraph.db.clearFinished()
             refresh()
         }
