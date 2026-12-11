@@ -241,6 +241,8 @@ class UploadEngine(
             totalParts = init.totalParts,
         )
         db.updateTask(updated)
+        // The server creates the file row during init; notify the UI as soon as its ID is known.
+        emitChange(task.id)
         return updated
     }
 
