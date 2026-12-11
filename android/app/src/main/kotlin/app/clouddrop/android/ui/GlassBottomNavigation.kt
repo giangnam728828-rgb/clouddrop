@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -151,6 +152,12 @@ fun GlassBottomNavigation(
                     },
                     highlight = { Highlight.Default.copy(alpha = if (isDark) 0.64f else 0.82f) },
                     shadow = { Shadow(alpha = if (isDark) 0.17f else 0.08f) },
+                    layerBlock = {
+                        val press = pressProgress.value
+                        val scale = 1f + 16.dp.toPx() / size.width.coerceAtLeast(1f) * press
+                        scaleX = scale
+                        scaleY = scale
+                    },
                     onDrawSurface = {
                         drawRect(
                             if (isDark) Color(0xFF101B20).copy(alpha = 0.17f)
@@ -181,8 +188,9 @@ fun GlassBottomNavigation(
                     }
                     .clip(tabShape)
                     .background(
-                        if (isDark) scheme.surfaceVariant.copy(alpha = 0.76f)
-                        else scheme.primary.copy(alpha = 0.105f)
+                        if (isDark) Color.White.copy(alpha = 0.10f)
+                        else scheme.onSurface.copy(alpha = 0.075f)
+                            .compositeOver(scheme.primary.copy(alpha = 0.035f))
                     )
                     .border(
                         width = 0.65.dp,
@@ -289,8 +297,11 @@ fun GlassBottomNavigation(
                             onDragStart = { offset ->
                                 pointerDown = true
                                 fingerX = offset.x.coerceIn(0f, size.width.toFloat())
-                                dragValue = latestSelectedIndex.toFloat()
-                                lastHapticIndex = latestSelectedIndex
+                                dragValue = (
+                                    fingerX / size.width.coerceAtLeast(1) * items.size - 0.5f
+                                ).coerceIn(0f, items.lastIndex.toFloat())
+                                dragUpdates.trySend(dragValue)
+                                lastHapticIndex = dragValue.roundToInt()
                                 velocityTracker.resetTracking()
                                 velocityTracker.addPosition(
                                     SystemClock.uptimeMillis(),
