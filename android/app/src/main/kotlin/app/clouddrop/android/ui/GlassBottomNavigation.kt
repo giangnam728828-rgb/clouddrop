@@ -68,16 +68,22 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-data class GlassNavItem(val route: String, val label: String, val icon: ImageVector)
+data class GlassNavItem(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector? = null,
+)
 
 /**
- * Liquid Glass navigation with a persistent rounded selection tile. Press feedback
- * starts on pointer-down and the tile follows every movement immediately, without
- * waiting for long-press or touch-slop recognition.
+ * KernelSU-inspired floating pill navigation. Normal drags move the filled indicator
+ * immediately; magnifying refraction is reserved for a deliberate long press.
  */
 @Composable
 fun GlassBottomNavigation(
@@ -181,44 +187,70 @@ fun GlassBottomNavigation(
             val slotWidth = (maxWidth - 8.dp) / items.size
             val slotWidthPx = with(density) { slotWidth.toPx() }
 
-            // One continuous selected pill, rather than a grey tile plus a second
-            // magnifier stacked above it. While pressed, its idle tint fades away and
-            // the same surface becomes the transparent, refracting glass lens.
-            Row(
-                modifier = Modifier
-                    .clearAndSetSemantics {}
-                    .alpha(0f)
-                    .layerBackdrop(tabsBackdrop)
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items.forEach { item ->
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+            if (pressProgress.value > 0.01f) {
+                // Hidden source row records one clean copy of each tab item for the lens.
+                // It is only composed during a deliberate long press.
+                Row(
+                    modifier = Modifier
+                        .clearAndSetSemantics {}
+                        .alpha(0f)
+                        .layerBackdrop(tabsBackdrop)
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp)
+                        .drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { dockShape },
+                            effects = {
+                                vibrancy()
+                                blur(4.dp.toPx())
+                                lens(24.dp.toPx(), 24.dp.toPx())
+                            },
+                            onDrawSurface = {
+                                drawRect(
+                                    if (isDark) Color(0xFF101B20).copy(alpha = 0.17f)
+                                    else Color(0xFFF3FAF8).copy(alpha = 0.18f)
+                                )
+                            },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val focusIndex = sliderPosition.value.roundToInt().coerceIn(items.indices)
+                    items.forEachIndexed { index, item ->
+                        val focused = index == focusIndex
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = null,
-                                tint = scheme.onSurface.copy(alpha = 0.84f),
-                                modifier = Modifier.width(23.dp).height(23.dp),
-                            )
-                            Text(
-                                text = item.label,
-                                color = scheme.onSurface.copy(alpha = 0.84f),
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                            )
+                            Column(
+                                modifier = Modifier.graphicsLayer {
+                                    val scale = if (focused) 1f + 0.18f * pressProgress.value else 1f
+                                    scaleX = scale
+                                    scaleY = scale
+                                },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (focused) item.selectedIcon ?: item.icon else item.icon,
+                                    contentDescription = null,
+                                    tint = if (focused) scheme.primary else scheme.onSurfaceVariant,
+                                    modifier = Modifier.width(24.dp).height(24.dp),
+                                )
+                                Text(
+                                    text = item.label,
+                                    color = if (focused) scheme.primary else scheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                                )
+                            }
                         }
                     }
                 }
             }
 
+            // One pill surface changes material instead of stacking a transparent
+            // magnifier over a permanent grey tile.
             Box(
                 modifier = Modifier
                     .width(slotWidth)
@@ -237,9 +269,9 @@ fun GlassBottomNavigation(
                             )
                         },
                         highlight = {
-                            Highlight.Default.copy(alpha = 0.46f + 0.42f * pressProgress.value)
+                            Highlight.Default.copy(alpha = 0.42f + 0.42f * pressProgress.value)
                         },
-                        shadow = { Shadow(alpha = 0.14f + 0.24f * pressProgress.value) },
+                        shadow = { Shadow(alpha = 0.12f + 0.25f * pressProgress.value) },
                         innerShadow = {
                             InnerShadow(
                                 radius = 8.dp * pressProgress.value,
@@ -254,13 +286,13 @@ fun GlassBottomNavigation(
                         onDrawSurface = {
                             val p = pressProgress.value
                             val idleTint = if (isDark) {
-                                Color.White.copy(alpha = 0.11f)
+                                Color.White.copy(alpha = 0.12f)
                             } else {
-                                scheme.onSurface.copy(alpha = 0.075f)
-                                    .compositeOver(scheme.primary.copy(alpha = 0.035f))
+                                scheme.onSurface.copy(alpha = 0.085f)
+                                    .compositeOver(scheme.primary.copy(alpha = 0.055f))
                             }
-                            // Remove the grey base as focus glass takes over. A tiny
-                            // neutral fill keeps the lens edge visible without a square.
+                            // Opaque enough to read as a grey-teal selection in idle state;
+                            // it fades only while the long-press focus lens is active.
                             drawRect(idleTint, alpha = 1f - p)
                             drawRect(
                                 color = if (isDark) Color.White else Color.Black,
@@ -275,35 +307,51 @@ fun GlassBottomNavigation(
                     .padding(horizontal = 4.dp)
                     .pointerInput(items.size) {
                         val velocityTracker = VelocityTracker()
+                        val longPressTimeoutMs = 320L
+                        val touchSlopPx = with(density) { 3.dp.toPx() }
 
-                        // Match KernelSU's direct manipulation: press feedback starts at
-                        // pointer-down, then the same glass pill follows the finger.
                         awaitEachGesture {
                             val down = awaitFirstDown(
                                 requireUnconsumed = false,
                                 pass = PointerEventPass.Initial,
                             )
-                            pointerDown = true
                             var fingerX = down.position.x.coerceIn(0f, size.width.toFloat())
+                            val downX = fingerX
                             var dragValue = latestSelectedIndex.toFloat()
                             var lastHapticIndex = latestSelectedIndex
                             var movedHorizontally = false
+                            var longPressActivated = false
+                            var pointerHeld = true
 
                             velocityTracker.resetTracking()
-                            velocityTracker.addPosition(
-                                down.uptimeMillis,
-                                Offset(fingerX, 0f),
-                            )
+                            velocityTracker.addPosition(down.uptimeMillis, Offset(fingerX, 0f))
                             scope.launch { sliderPosition.stop() }
+
+                            // Tracking starts immediately. Only a stationary hold activates
+                            // the magnifying glass, so quick taps/swipes never turn transparent.
+                            val focusJob: Job = scope.launch {
+                                delay(longPressTimeoutMs)
+                                if (pointerHeld && !movedHorizontally) {
+                                    longPressActivated = true
+                                    pointerDown = true
+                                    dragValue = (
+                                        fingerX / size.width.coerceAtLeast(1) * items.size - 0.5f
+                                    ).coerceIn(0f, items.lastIndex.toFloat())
+                                    dragUpdates.trySend(dragValue)
+                                }
+                            }
 
                             try {
                                 while (true) {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (change.changedToUpIgnoreConsumed()) break
+                                    if (change.changedToUpIgnoreConsumed()) {
+                                        if (longPressActivated) change.consume()
+                                        break
+                                    }
 
                                     val delta = change.positionChangeIgnoreConsumed()
-                                    if (delta != Offset.Zero) {
+                                    if (kotlin.math.abs(delta.x) > 0.25f) {
                                         change.consume()
                                         fingerX = (fingerX + delta.x)
                                             .coerceIn(0f, size.width.toFloat())
@@ -317,9 +365,13 @@ fun GlassBottomNavigation(
                                             Offset(fingerX, 0f),
                                         )
 
-                                        if (kotlin.math.abs(delta.x) > 0.5f) {
+                                        if (!movedHorizontally &&
+                                            kotlin.math.abs(fingerX - downX) > touchSlopPx
+                                        ) {
                                             movedHorizontally = true
+                                            if (!longPressActivated) focusJob.cancel()
                                         }
+
                                         val crossed = next.roundToInt()
                                         if (crossed != lastHapticIndex) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -328,6 +380,8 @@ fun GlassBottomNavigation(
                                     }
                                 }
                             } finally {
+                                pointerHeld = false
+                                focusJob.cancel()
                                 pointerDown = false
                             }
 
@@ -348,12 +402,12 @@ fun GlassBottomNavigation(
                                     currentOnSelect(items[target].route)
                                 }
                             } else {
-                                // A tap remains a normal tab click; let the child clickable
-                                // own navigation and restore the indicator to the current tab.
+                                // A quick tap remains a normal click. A held focus press
+                                // does not accidentally activate the tab on release.
                                 dragUpdates.trySend(latestSelectedIndex.toFloat())
                             }
                         }
-                    },
+                    }                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEachIndexed { index, item ->
@@ -364,6 +418,8 @@ fun GlassBottomNavigation(
                         label = "nav-icon-scale-$index",
                     )
                     val tint = if (selected) scheme.primary else scheme.onSurfaceVariant
+                    val focusIndex = sliderPosition.value.roundToInt().coerceIn(items.indices)
+                    val lensFocused = pressProgress.value > 0.04f && index == focusIndex
 
                     Box(
                         modifier = Modifier
@@ -382,20 +438,20 @@ fun GlassBottomNavigation(
                     ) {
                         Column(
                             modifier = Modifier.graphicsLayer {
-                                val pressScale = 1f + 0.20f * pressProgress.value
-                                scaleX = pressScale
-                                scaleY = pressScale
+                                // The focused icon is supplied by the refracting source
+                                // layer above, so hide this ordinary copy to avoid ghosting.
+                                alpha = if (lensFocused) 0f else 1f
                             },
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Icon(
-                                imageVector = item.icon,
+                                imageVector = if (selected) item.selectedIcon ?: item.icon else item.icon,
                                 contentDescription = item.label,
                                 tint = tint,
                                 modifier = Modifier
-                                    .width(23.dp)
-                                    .height(23.dp)
+                                    .width(24.dp)
+                                    .height(24.dp)
                                     .graphicsLayer {
                                         scaleX = iconScale
                                         scaleY = iconScale
@@ -404,7 +460,7 @@ fun GlassBottomNavigation(
                             Text(
                                 text = item.label,
                                 color = tint,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 lineHeight = 14.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
