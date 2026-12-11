@@ -313,7 +313,7 @@ fun GlassBottomNavigation(
                                 down.uptimeMillis,
                                 Offset(fingerX, 0f),
                             )
-                            sliderPosition.stop()
+                            scope.launch { sliderPosition.stop() }
 
                             try {
                                 while (true) {
