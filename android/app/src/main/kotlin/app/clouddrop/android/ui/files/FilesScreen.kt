@@ -1,5 +1,6 @@
 package app.clouddrop.android.ui.files
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -294,7 +295,14 @@ fun FilesScreen(
             ) {
                 Box {
                     TextButton(onClick = { sortMenu = true }) { Text(state.sort.label, maxLines = 1) }
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    DropdownMenu(
+                        expanded = sortMenu,
+                        onDismissRequest = { sortMenu = false },
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                        tonalElevation = 10.dp,
+                        shadowElevation = 18.dp,
+                        border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f)),
+                    ) {
                         FileSort.entries.forEach { s ->
                             DropdownMenuItem(text = { Text(s.label) }, onClick = {
                                 vm.setSort(s)
@@ -377,6 +385,8 @@ fun FilesScreen(
     expiryTarget?.let { file ->
         AlertDialog(
             onDismissRequest = { expiryTarget = null },
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+            tonalElevation = 16.dp,
             title = { Text("修改保存期限") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -461,6 +471,10 @@ private fun FileCard(
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                    tonalElevation = 10.dp,
+                    shadowElevation = 18.dp,
+                    border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f)),
                 ) {
                     if (shareUrl != null) {
                         DropdownMenuItem(
