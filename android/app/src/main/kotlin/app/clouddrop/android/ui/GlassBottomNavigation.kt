@@ -3,7 +3,6 @@ package app.clouddrop.android.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -131,19 +130,19 @@ fun GlassBottomNavigation(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 20.dp)
             .padding(bottom = 8.dp)
-            .height(70.dp),
+            .height(68.dp),
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .shadow(
-                    elevation = 12.dp,
+                    elevation = 14.dp,
                     shape = dockShape,
                     clip = false,
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.22f else 0.08f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.15f else 0.06f),
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.10f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.18f else 0.08f),
                 )
                 .clip(dockShape)
                 .drawBackdrop(
@@ -172,9 +171,9 @@ fun GlassBottomNavigation(
                     },
                 )
                 .border(
-                    width = 0.8.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.25f)
-                    else scheme.outlineVariant.copy(alpha = 0.82f),
+                    width = 0.9.dp,
+                    color = if (isDark) Color.White.copy(alpha = 0.30f)
+                    else scheme.outlineVariant.copy(alpha = 0.94f),
                     shape = dockShape,
                 ),
             contentAlignment = Alignment.CenterStart,
@@ -382,6 +381,11 @@ fun GlassBottomNavigation(
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(
+                            modifier = Modifier.graphicsLayer {
+                                val pressScale = 1f + 0.20f * pressProgress.value
+                                scaleX = pressScale
+                                scaleY = pressScale
+                            },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
@@ -393,9 +397,8 @@ fun GlassBottomNavigation(
                                     .width(23.dp)
                                     .height(23.dp)
                                     .graphicsLayer {
-                                        val focusScale = if (selected) 1f + 0.16f * pressProgress.value else 1f
-                                        scaleX = iconScale * focusScale
-                                        scaleY = iconScale * focusScale
+                                        scaleX = iconScale
+                                        scaleY = iconScale
                                     },
                             )
                             Text(
