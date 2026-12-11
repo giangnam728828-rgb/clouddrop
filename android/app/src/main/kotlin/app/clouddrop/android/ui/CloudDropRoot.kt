@@ -7,25 +7,27 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Scaffold
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -42,14 +44,15 @@ import app.clouddrop.android.ui.tasks.TasksScreen
 import app.clouddrop.android.ui.tasks.TasksViewModel
 import app.clouddrop.android.ui.upload.UploadScreen
 import app.clouddrop.android.ui.upload.UploadViewModel
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 
 private val NAV_ITEMS = listOf(
-    GlassNavItem("home", "首页", Icons.Filled.Home),
-    GlassNavItem("upload", "上传", Icons.Filled.Add),
-    GlassNavItem("files", "文件", Icons.Filled.List),
-    GlassNavItem("tasks", "任务", Icons.Filled.Refresh),
-    GlassNavItem("settings", "设置", Icons.Filled.Settings),
+    GlassNavItem("home", "首页", Icons.Outlined.Home),
+    GlassNavItem("files", "文件", Icons.Outlined.FolderOpen),
+    GlassNavItem("tasks", "任务", Icons.Outlined.TaskAlt),
+    GlassNavItem("settings", "设置", Icons.Outlined.Settings),
 )
 
 @Composable
@@ -58,6 +61,7 @@ fun CloudDropRoot() {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val backdrop = rememberLayerBackdrop()
 
     val homeVm: HomeViewModel = viewModel()
     val uploadVm: UploadViewModel = viewModel()
@@ -99,7 +103,8 @@ fun CloudDropRoot() {
         }
     }
 
-    // 上传任务在后台创建云端文件记录后，主动同步文件页；避免首次进入时请求过早而漏掉新文件。
+    // Upload completion creates the cloud file record asynchronously; refresh both
+    // visible summaries and the file list as soon as the engine reports its file ID.
     LaunchedEffect(Unit) {
         AppGraph.engine.changes.collect { taskId ->
             val task = AppGraph.db.getTask(taskId)
@@ -112,71 +117,86 @@ fun CloudDropRoot() {
 
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "home"
+    val showBottomBar = currentRoute != "upload"
 
-    // 导航层统一监听当前目标；每次进入文件 tab 都主动拉取最新云端列表。
-    LaunchedEffect(currentRoute) {
-        if (currentRoute == "files") filesVm.refresh()
-    }
-
+    // Lumen's source/surface layout: the entire screen (including scrollable content)
+    // is captured first; the dock is a sibling surface drawn over it, not Scaffold's
+    // reserved bottom slot. This lets content visibly pass behind the glass.
     GlassPageBackground {
-        Scaffold(
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            GlassBottomNavigation(
-                items = NAV_ITEMS,
-                selectedRoute = currentRoute,
-                onSelect = { route ->
-                    if (currentRoute != route) {
-                        nav.navigate(route) {
-                            popUpTo(nav.graph.startDestinationId) {
-                                saveState = false
-                            }
-                            launchSingleTop = true
-                            restoreState = false
-                        }
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(backdrop),
+            ) {
+                NavHost(
+                    navController = nav,
+                    startDestination = "home",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
+                ) {
+                    composable("home") {
+                        HomeScreen(
+                            vm = homeVm,
+                            onGoUpload = { nav.navigate("upload") { launchSingleTop = true } },
+                            onGoFiles = { nav.navigate("files") { launchSingleTop = true } },
+                            onGoTasks = { nav.navigate("tasks") { launchSingleTop = true } },
+                            onGoSettings = { nav.navigate("settings") { launchSingleTop = true } },
+                        )
                     }
-                },
+                    composable("upload") {
+                        UploadScreen(
+                            vm = uploadVm,
+                            onPickFiles = { filePicker.launch(arrayOf("*/*")) },
+                            onPickFolder = { folderPicker.launch(null) },
+                            onGoTasks = { nav.navigate("tasks") { launchSingleTop = true } },
+                            onBack = { nav.popBackStack() },
+                        )
+                    }
+                    composable("files") {
+                        FilesScreen(vm = filesVm, onCopy = { copyLink(it) }, onOpenUrl = { openUrl(it) })
+                    }
+                    composable("tasks") {
+                        TasksScreen(
+                            vm = tasksVm,
+                            appContext = context,
+                            onCopy = { copyLink(it) },
+                            onOpen = { openUrl(it) },
+                        )
+                    }
+                    composable("settings") {
+                        SettingsScreen(vm = settingsVm)
+                    }
+                }
+            }
+
+            if (showBottomBar) {
+                GlassBottomNavigation(
+                    items = NAV_ITEMS,
+                    selectedRoute = currentRoute,
+                    backdrop = backdrop,
+                    onSelect = { route ->
+                        if (currentRoute != route) {
+                            nav.navigate(route) {
+                                popUpTo(nav.graph.startDestinationId) {
+                                    saveState = false
+                                }
+                                launchSingleTop = true
+                                restoreState = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (showBottomBar) 98.dp else 16.dp),
             )
-        },
-    ) { padding ->
-        NavHost(
-            navController = nav,
-            startDestination = "home",
-            modifier = Modifier.fillMaxSize().padding(padding),
-        ) {
-            composable("home") {
-                HomeScreen(
-                    vm = homeVm,
-                    onGoUpload = { nav.navigate("upload") { launchSingleTop = true } },
-                    onGoFiles = { nav.navigate("files") { launchSingleTop = true } },
-                    onGoTasks = { nav.navigate("tasks") { launchSingleTop = true } },
-                    onGoSettings = { nav.navigate("settings") { launchSingleTop = true } },
-                )
-            }
-            composable("upload") {
-                UploadScreen(
-                    vm = uploadVm,
-                    onPickFiles = { filePicker.launch(arrayOf("*/*")) },
-                    onPickFolder = { folderPicker.launch(null) },
-                    onGoTasks = { nav.navigate("tasks") { launchSingleTop = true } },
-                )
-            }
-            composable("files") {
-                FilesScreen(vm = filesVm, onCopy = { copyLink(it) }, onOpenUrl = { openUrl(it) })
-            }
-            composable("tasks") {
-                TasksScreen(
-                    vm = tasksVm,
-                    appContext = context,
-                    onCopy = { copyLink(it) },
-                    onOpen = { openUrl(it) },
-                )
-            }
-            composable("settings") {
-                SettingsScreen(vm = settingsVm)
-            }
-        }
         }
     }
 }
