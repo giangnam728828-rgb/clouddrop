@@ -4,8 +4,9 @@ import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,7 +59,6 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
@@ -71,12 +71,9 @@ import kotlin.math.roundToInt
 data class GlassNavItem(val route: String, val label: String, val icon: ImageVector)
 
 /**
- * Liquid Glass navigation based on Kyant's official LiquidBottomTabs composition:
- * live page backdrop + tab-row backdrop + a refracting moving capsule.
- *
- * Pointer motion is consumed through a conflated channel. The animated position is
- * read only from graphicsLayer, so finger movement does not force the page tree to
- * recompose or relayout on every pointer event.
+ * Liquid Glass navigation with a low-cost idle state. The refracting tab capsule and
+ * its icon sampling layer are created only after a long press begins dragging.
+ * Pointer motion is consumed through a conflated channel and applied in draw layers.
  */
 @Composable
 fun GlassBottomNavigation(
@@ -100,9 +97,10 @@ fun GlassBottomNavigation(
     val sliderPosition = remember(items.size) { Animatable(selectedIndex.toFloat()) }
     val dragUpdates = remember { Channel<Float>(capacity = Channel.CONFLATED) }
     var pointerDown by remember { mutableStateOf(false) }
+    // The refracting capsule is intentionally dormant until a long-press drag starts.
     val pressProgress = animateFloatAsState(
         targetValue = if (pointerDown) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 540f),
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 680f),
         label = "liquid-dock-press",
     )
 
@@ -135,123 +133,122 @@ fun GlassBottomNavigation(
             modifier = Modifier
                 .fillMaxSize()
                 .shadow(
-                    elevation = 18.dp,
+                    elevation = 12.dp,
                     shape = dockShape,
                     clip = false,
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.23f else 0.10f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.16f else 0.07f),
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.22f else 0.08f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.15f else 0.06f),
                 )
                 .clip(dockShape)
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { dockShape },
                     effects = {
-                        vibrancy()
-                        blur(8.dp.toPx())
-                        lens(24.dp.toPx(), 24.dp.toPx())
+                        // Keep the page legible through the glass: only a hint of blur,
+                        // with the backdrop's original detail and color doing the work.
+                        blur(2.5.dp.toPx())
+                        lens(17.dp.toPx(), 20.dp.toPx())
                     },
-                    highlight = { Highlight.Default.copy(alpha = if (isDark) 0.76f else 0.94f) },
-                    shadow = { Shadow(alpha = if (isDark) 0.22f else 0.12f) },
-                    layerBlock = {
-                        val p = pressProgress.value
-                        val scale = 1f + (16.dp.toPx() / size.width.coerceAtLeast(1f)) * p
-                        scaleX = scale
-                        scaleY = scale
-                    },
+                    highlight = { Highlight.Default.copy(alpha = if (isDark) 0.64f else 0.82f) },
+                    shadow = { Shadow(alpha = if (isDark) 0.17f else 0.08f) },
                     onDrawSurface = {
                         drawRect(
-                            if (isDark) Color(0xFF202A2C).copy(alpha = 0.30f)
-                            else Color.White.copy(alpha = 0.34f)
+                            if (isDark) Color(0xFF101B20).copy(alpha = 0.17f)
+                            else Color(0xFFF3FAF8).copy(alpha = 0.12f)
                         )
                     },
+                )
+                .border(
+                    width = 0.8.dp,
+                    color = if (isDark) Color.White.copy(alpha = 0.25f)
+                    else scheme.outlineVariant.copy(alpha = 0.82f),
+                    shape = dockShape,
                 ),
             contentAlignment = Alignment.CenterStart,
         ) {
             val slotWidth = (maxWidth - 8.dp) / items.size
             val slotWidthPx = with(density) { slotWidth.toPx() }
-            val stretch = pressProgress.value
 
-            // Source layer: records the actual icons and labels so the active lens
-            // refracts both the screen behind the dock and the content inside it.
-            Row(
-                modifier = Modifier
-                    .clearAndSetSemantics {}
-                    .alpha(0f)
-                    .layerBackdrop(tabsBackdrop)
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items.forEach { item ->
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+            if (pressProgress.value > 0.01f) {
+                // This sampling layer exists only while the user is dragging the dock.
+                // It is not composited or sampled during ordinary navigation.
+                Row(
+                    modifier = Modifier
+                        .clearAndSetSemantics {}
+                        .alpha(0f)
+                        .layerBackdrop(tabsBackdrop)
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items.forEach { item ->
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = null,
-                                tint = scheme.onSurface.copy(alpha = 0.84f),
-                                modifier = Modifier.width(23.dp).height(23.dp),
-                            )
-                            Text(
-                                text = item.label,
-                                color = scheme.onSurface.copy(alpha = 0.84f),
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = null,
+                                    tint = scheme.onSurface.copy(alpha = 0.84f),
+                                    modifier = Modifier.width(23.dp).height(23.dp),
+                                )
+                                Text(
+                                    text = item.label,
+                                    color = scheme.onSurface.copy(alpha = 0.84f),
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // Refracting selection capsule. Translation and deformation are applied
-            // in drawing layers, not via Modifier.offset/layout.
-            Box(
-                modifier = Modifier
-                    .width(slotWidth)
-                    .fillMaxHeight()
-                    .padding(horizontal = 3.dp, vertical = 4.dp)
-                    .drawBackdrop(
-                        backdrop = combinedBackdrop,
-                        shape = { tabShape },
-                        effects = {
-                            val p = pressProgress.value
-                            lens(
-                                11.dp.toPx() + 5.dp.toPx() * p,
-                                15.dp.toPx() + 5.dp.toPx() * p,
-                                chromaticAberration = true,
-                            )
-                        },
-                        highlight = {
-                            Highlight.Default.copy(alpha = 0.68f + 0.28f * pressProgress.value)
-                        },
-                        shadow = { Shadow(alpha = 0.20f + 0.24f * pressProgress.value) },
-                        innerShadow = {
-                            InnerShadow(
-                                radius = 7.dp + 3.dp * pressProgress.value,
-                                alpha = 0.30f + 0.38f * pressProgress.value,
-                            )
-                        },
-                        layerBlock = {
-                            val p = pressProgress.value
-                            // Translate the lens in the same layer that samples its backdrop.
-                            translationX = 4.dp.toPx() + sliderPosition.value * slotWidthPx
-                            scaleX = 1f + 0.12f * p
-                            scaleY = 1f + 0.055f * p
-                        },
-                        onDrawSurface = {
-                            val p = pressProgress.value
-                            drawRect(
-                                if (isDark) Color.White.copy(alpha = 0.16f + 0.07f * p)
-                                else Color.White.copy(alpha = 0.29f + 0.08f * p)
-                            )
-                        },
-                    ),
-            )
+                // The lens appears only after a long press and follows the finger.
+                Box(
+                    modifier = Modifier
+                        .width(slotWidth)
+                        .fillMaxHeight()
+                        .padding(horizontal = 3.dp, vertical = 4.dp)
+                        .alpha(pressProgress.value)
+                        .drawBackdrop(
+                            backdrop = combinedBackdrop,
+                            shape = { tabShape },
+                            effects = {
+                                val p = pressProgress.value
+                                lens(
+                                    13.dp.toPx() + 3.dp.toPx() * p,
+                                    16.dp.toPx() + 3.dp.toPx() * p,
+                                    chromaticAberration = false,
+                                )
+                            },
+                            highlight = {
+                                Highlight.Default.copy(alpha = 0.58f + 0.22f * pressProgress.value)
+                            },
+                            shadow = { Shadow(alpha = 0.18f + 0.18f * pressProgress.value) },
+                            innerShadow = {
+                                InnerShadow(
+                                    radius = 6.dp + 2.dp * pressProgress.value,
+                                    alpha = 0.24f + 0.25f * pressProgress.value,
+                                )
+                            },
+                            layerBlock = {
+                                translationX = 4.dp.toPx() + sliderPosition.value * slotWidthPx
+                                scaleX = 1f + 0.08f * pressProgress.value
+                                scaleY = 1f + 0.035f * pressProgress.value
+                            },
+                            onDrawSurface = {
+                                drawRect(
+                                    if (isDark) Color.White.copy(alpha = 0.11f)
+                                    else Color.White.copy(alpha = 0.14f)
+                                )
+                            },
+                        ),
+                )
+            }
 
             Row(
                 modifier = Modifier
@@ -263,7 +260,7 @@ fun GlassBottomNavigation(
                         var dragValue = latestSelectedIndex.toFloat()
                         var lastHapticIndex = latestSelectedIndex
 
-                        detectHorizontalDragGestures(
+                        detectDragGesturesAfterLongPress(
                             onDragStart = { offset ->
                                 pointerDown = true
                                 fingerX = offset.x.coerceIn(0f, size.width.toFloat())
@@ -276,9 +273,9 @@ fun GlassBottomNavigation(
                                 )
                                 scope.launch { sliderPosition.stop() }
                             },
-                            onHorizontalDrag = { change, dragAmount ->
+                            onDrag = { change, dragAmount ->
                                 change.consume()
-                                fingerX = (fingerX + dragAmount).coerceIn(0f, size.width.toFloat())
+                                fingerX = (fingerX + dragAmount.x).coerceIn(0f, size.width.toFloat())
                                 val next = (
                                     fingerX / size.width.coerceAtLeast(1) * items.size - 0.5f
                                 ).coerceIn(0f, items.lastIndex.toFloat())
@@ -305,11 +302,9 @@ fun GlassBottomNavigation(
                                 pointerDown = false
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 scope.launch {
-                                    // Settle the capsule first; navigation then follows the
-                                    // same endpoint without ever snapping back through layout.
                                     sliderPosition.animateTo(
                                         target.toFloat(),
-                                        spring(dampingRatio = 0.78f, stiffness = 520f),
+                                        spring(dampingRatio = 0.82f, stiffness = 560f),
                                     )
                                     currentOnSelect(items[target].route)
                                 }
