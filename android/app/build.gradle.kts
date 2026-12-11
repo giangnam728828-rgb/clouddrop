@@ -39,8 +39,11 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // R8 压缩版在 Android 16 启动时触发 WorkManager/Room 初始化崩溃。
+            // 先关闭混淆和资源裁剪，保证正式包使用完整运行时代码；
+            // 重新启用前必须补齐 keep 规则并通过 Release 模拟器启动测试。
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             val rc = signingConfigs.getByName("release")
             if (rc.storeFile != null) signingConfig = rc
