@@ -52,6 +52,8 @@ import app.clouddrop.android.ui.formatRemaining
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -89,10 +91,22 @@ class FilesViewModel : ViewModel() {
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
+    private var searchJob: Job? = null
+    private var refreshJob: Job? = null
+
+    init {
+        // Load as soon as the retained ViewModel is first created, rather than
+        // waiting for an unrelated navigation or upload event.
+        refresh()
+    }
 
     fun setQuery(q: String) {
         _state.update { it.copy(query = q) }
-        refresh()
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(320)
+            loadFiles()
+        }
     }
 
     fun setGroup(g: FileGroup) {
@@ -101,7 +115,11 @@ class FilesViewModel : ViewModel() {
 
     fun setSort(s: FileSort) {
         _state.update { it.copy(sort = s) }
-        refresh()
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            delay(80)
+            loadFiles()
+        }
     }
 
     fun toggleSelectionMode() {
@@ -118,11 +136,18 @@ class FilesViewModel : ViewModel() {
     fun clearMessage() = _state.update { it.copy(message = null, error = null) }
 
     private suspend fun loadFiles() {
+        // Keep the previous list visible while refreshing; avoid a blank-screen
+        // flash and let users continue browsing cached results.
         _state.update { it.copy(loading = true, error = null) }
+        val request = _state.value
         try {
             AppGraph.api.refreshBaseUrl()
-            val st = _state.value
-            val page = AppGraph.api.files(query = st.query, sort = st.sort.sort, order = st.sort.order, limit = 200)
+            val page = AppGraph.api.files(
+                query = request.query,
+                sort = request.sort.sort,
+                order = request.sort.order,
+                limit = 120,
+            )
             val taskShares = AppGraph.db.allTasks()
                 .mapNotNull { t -> t.fileId?.let { id -> if (t.shareUrl != null) id to t.shareUrl else null } }
                 .toMap()
@@ -130,14 +155,22 @@ class FilesViewModel : ViewModel() {
                 val url = file.collectionId?.let { AppGraph.settings.getShareUrl(it) } ?: taskShares[file.id]
                 if (url != null) file.id to url else null
             }.toMap()
-            _state.update { it.copy(loading = false, files = page.items, shareUrls = localShares) }
+            _state.update { current ->
+                // A slow earlier request must never overwrite a newer search/sort.
+                if (current.query != request.query || current.sort != request.sort) {
+                    current.copy(loading = false)
+                } else {
+                    current.copy(loading = false, files = page.items, shareUrls = localShares)
+                }
+            }
         } catch (e: Exception) {
             _state.update { it.copy(loading = false, error = e.message ?: "加载文件失败") }
         }
     }
 
     fun refresh() {
-        viewModelScope.launch { loadFiles() }
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch { loadFiles() }
     }
 
     fun visibleFiles(): List<RemoteFile> {
