@@ -233,7 +233,7 @@ fun GlassBottomNavigation(
                                 10.dp.toPx() * p,
                                 14.dp.toPx() * p,
                                 depthEffect = true,
-                                chromaticAberration = 0.5f,
+                                chromaticAberration = true,
                             )
                         },
                         highlight = {
