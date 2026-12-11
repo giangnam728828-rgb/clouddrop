@@ -1,6 +1,5 @@
 package app.clouddrop.android.ui
 
-import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -76,9 +75,9 @@ import kotlin.math.roundToInt
 data class GlassNavItem(val route: String, val label: String, val icon: ImageVector)
 
 /**
- * Liquid Glass navigation with a persistent rounded selection tile. The tile gains
- * its refracting/expanding glass treatment as soon as a normal drag crosses touch slop;
- * there is no long-press timeout. Pointer motion is applied through draw layers.
+ * Liquid Glass navigation with a persistent rounded selection tile. Press feedback
+ * starts on pointer-down and the tile follows every movement immediately, without
+ * waiting for long-press or touch-slop recognition.
  */
 @Composable
 fun GlassBottomNavigation(
