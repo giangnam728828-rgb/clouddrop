@@ -1,4 +1,4 @@
-name: Android 1.0.6 Signed APK
+name: Android 1.0.7 Signed APK
 
 on:
   push:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: 测试并上传 1.0.6 正式签名 APK
+    name: 测试并上传 1.0.7 正式签名 APK
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -74,7 +74,7 @@ jobs:
           BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
           BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
-          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='7' versionName='1.0.6'"
+          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='8' versionName='1.0.7'"
           CERT="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d '[:space:]')"
           EXPECTED_CERT="b085259eab8c7b993ff2ff010b561ff5ad2f3b31f427b26e413e5553d73c62a4"
           test "$CERT" = "$EXPECTED_CERT" || {
@@ -84,10 +84,10 @@ jobs:
           sha256sum "$APK"
           echo "APK version and original signing certificate verified."
 
-      - name: 上传 1.0.6 正式签名 APK
+      - name: 上传 1.0.7 正式签名 APK
         uses: actions/upload-artifact@v4
         with:
-          name: clouddrop-release-apk-1.0.6
+          name: clouddrop-release-apk-1.0.7
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 90
           if-no-files-found: error
@@ -96,7 +96,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: clouddrop-1.0.6-unit-test-report
+          name: clouddrop-1.0.7-unit-test-report
           path: android/app/build/reports/tests/
           retention-days: 7
           if-no-files-found: ignore
