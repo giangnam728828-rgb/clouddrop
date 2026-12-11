@@ -40,6 +40,8 @@ import app.clouddrop.android.ui.SectionCard
 import app.clouddrop.android.ui.StatusChip
 import app.clouddrop.android.ui.Tone
 import app.clouddrop.android.ui.formatBytes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,7 +73,6 @@ class SettingsViewModel : ViewModel() {
         _state.update {
             it.copy(
                 baseUrl = AppGraph.settings.serverBaseUrl,
-                loggedIn = AppGraph.loggedIn,
                 parallel = AppGraph.settings.parallelParts,
             )
         }
@@ -120,9 +121,10 @@ class SettingsViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 AppGraph.api.refreshBaseUrl()
+                val loggedIn = withContext(Dispatchers.IO) { AppGraph.loggedIn }
                 val health = AppGraph.api.health()
-                val stats = if (AppGraph.loggedIn) runCatching { AppGraph.api.stats() }.getOrNull() else null
-                _state.update { it.copy(stats = stats, version = health.version) }
+                val stats = if (loggedIn) runCatching { AppGraph.api.stats() }.getOrNull() else null
+                _state.update { it.copy(loggedIn = loggedIn, stats = stats, version = health.version) }
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.message ?: "无法连接服务器") }
             }
