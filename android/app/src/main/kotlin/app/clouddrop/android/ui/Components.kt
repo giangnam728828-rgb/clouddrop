@@ -20,6 +20,7 @@ import androidx.compose.material3.Button as MaterialButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip as MaterialFilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton as MaterialOutlinedButton
 import androidx.compose.material3.Surface
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -121,6 +123,7 @@ fun SectionCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f))
             .shadow(10.dp, shape, clip = false)
             .border(
                 width = 0.8.dp,
@@ -232,6 +235,23 @@ fun AnimatedTextButton(
         enabled = enabled,
         interactionSource = interaction,
         content = content,
+    )
+}
+ 
+@Composable
+fun AnimatedFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: @Composable () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    MaterialFilterChip(
+        selected = selected,
+        onClick = onClick,
+        modifier = animatedPressModifier(modifier, interaction),
+        interactionSource = interaction,
+        label = label,
     )
 }
 
