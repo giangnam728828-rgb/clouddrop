@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Home as HomeFilled
+import androidx.compose.material.icons.filled.Settings as SettingsFilled
+import androidx.compose.material.icons.filled.TaskAlt as TaskAltFilled
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
@@ -52,10 +56,10 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 
 private val NAV_ITEMS = listOf(
-    GlassNavItem("home", "首页", Icons.Outlined.Home),
-    GlassNavItem("files", "文件", Icons.Outlined.FolderOpen),
-    GlassNavItem("tasks", "任务", Icons.Outlined.TaskAlt),
-    GlassNavItem("settings", "设置", Icons.Outlined.Settings),
+    GlassNavItem("home", "首页", Icons.Outlined.Home, HomeFilled),
+    GlassNavItem("files", "文件", Icons.Outlined.FolderOpen, Icons.Filled.Folder),
+    GlassNavItem("tasks", "任务", Icons.Outlined.TaskAlt, TaskAltFilled),
+    GlassNavItem("settings", "设置", Icons.Outlined.Settings, SettingsFilled),
 )
 
 @Composable
