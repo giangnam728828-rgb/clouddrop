@@ -178,22 +178,6 @@ fun GlassBottomNavigation(
                     .clearAndSetSemantics {}
                     .alpha(0f)
                     .layerBackdrop(tabsBackdrop)
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { dockShape },
-                        effects = {
-                            vibrancy()
-                            blur(7.dp.toPx())
-                            lens(22.dp.toPx() * (0.82f + 0.18f * stretch), 22.dp.toPx() * (0.82f + 0.18f * stretch))
-                        },
-                        highlight = { Highlight.Default.copy(alpha = stretch) },
-                        onDrawSurface = {
-                            drawRect(
-                                if (isDark) Color(0xFF202A2C).copy(alpha = 0.24f)
-                                else Color.White.copy(alpha = 0.30f)
-                            )
-                        },
-                    )
                     .fillMaxSize()
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
