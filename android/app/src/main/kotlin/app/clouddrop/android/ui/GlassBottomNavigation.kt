@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -48,11 +49,15 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -109,6 +114,8 @@ fun GlassBottomNavigation(
 
     val dockShape = RoundedCornerShape(36.dp)
     val indicatorShape = RoundedCornerShape(31.dp)
+    val tabsBackdrop = rememberLayerBackdrop()
+    val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
 
     Box(
         modifier = modifier
@@ -164,8 +171,58 @@ fun GlassBottomNavigation(
             val indicatorOffset = 4.dp + slotWidth * position.value
             val stretch = dragStretch.coerceIn(0f, 1f)
 
+            // An invisible twin of the tab row records the dock and its glyphs.
+            // The moving capsule samples this layer together with the live page source,
+            // so it refracts the actual dock contents instead of acting like a loupe over
+            // the raw screen background.
+            Row(
+                modifier = Modifier
+                    .clearAndSetSemantics {}
+                    .alpha(0f)
+                    .layerBackdrop(tabsBackdrop)
+                    .drawBackdrop(
+                        backdrop = backdrop,
+                        shape = { dockShape },
+                        effects = {
+                            blur(8f)
+                            lens(20f, 24f)
+                        },
+                        onDrawSurface = {
+                            drawRect(Color(0xFF1D2A3D).copy(alpha = 0.24f))
+                        },
+                    )
+                    .fillMaxSize()
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEach { item ->
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                tint = Color(0xFFE0E7F1).copy(alpha = 0.86f),
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = item.label,
+                                color = Color(0xFFE0E7F1).copy(alpha = 0.86f),
+                                fontSize = 12.sp,
+                                lineHeight = 15.sp,
+                            )
+                        }
+                    }
+                }
+            }
+
             // The selected capsule remains horizontal. During a drag it becomes clearer,
-            // gains a little surface tension and bends the live page underneath it.
+            // gains a little surface tension and refracts the recorded dock plus live page.
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
@@ -179,7 +236,7 @@ fun GlassBottomNavigation(
                     }
                     .clip(indicatorShape)
                     .drawBackdrop(
-                        backdrop = backdrop,
+                        backdrop = combinedBackdrop,
                         shape = { indicatorShape },
                         effects = {
                             val lensProgress = pressProgress.coerceIn(0f, 1f)
