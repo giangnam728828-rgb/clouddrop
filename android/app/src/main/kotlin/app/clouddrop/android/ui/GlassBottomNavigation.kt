@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -38,9 +41,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -65,23 +69,82 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontWeight
-import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.InnerShadow
-import com.kyant.backdrop.shadow.Shadow
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.blur
+import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.material.EdgeLightSource
+import top.yukonga.miuix.kmp.material.EdgePeak
+import top.yukonga.miuix.kmp.material.EdgeStroke
+import top.yukonga.miuix.kmp.material.drawEdgeStroke
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.sensor.rememberDeviceTilt
+import app.clouddrop.android.ui.kernelsu.liquid.InnerShadow
+import app.clouddrop.android.ui.kernelsu.liquid.innerShadow
+import app.clouddrop.android.ui.kernelsu.liquid.lens
+import app.clouddrop.android.ui.kernelsu.liquid.rememberCombinedBackdrop
+import app.clouddrop.android.ui.kernelsu.liquid.vibrancy
 import app.clouddrop.android.ui.kernelsu.animation.DampedDragAnimation
 import app.clouddrop.android.ui.kernelsu.animation.InteractiveHighlight
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import kotlin.math.sin
+
+private val iosIndicatorSpecular = EdgeStroke(
+    width = 1.dp,
+    bevel = 2.dp,
+    color = Color.White.copy(alpha = 0.12f),
+    primary = EdgeLightSource(0.5f, -0.3f, -0.05f),
+    secondary = EdgeLightSource(0.5f, 0.8f, -0.5f, intensity = 0.4f),
+    peak = EdgePeak.Dual,
+)
+
+private const val LIGHT_REF_X = 0.5f
+private const val LIGHT_REF_Y = 0.7f
+private const val GRAVITY_DIR_THRESHOLD_SQ = 0.01f
+private const val GRAVITY_ANGLE_STEP_RAD = (3.0 * PI / 180.0).toFloat()
+
+@Composable
+private fun rememberQuantizedGravityAngle(): State<Float> {
+    val tiltState = rememberDeviceTilt()
+    return remember(tiltState) {
+        derivedStateOf {
+            val tilt = tiltState.value
+            val magnitudeSquared = tilt.gravityX * tilt.gravityX + tilt.gravityY * tilt.gravityY
+            if (magnitudeSquared > GRAVITY_DIR_THRESHOLD_SQ) {
+                (atan2(tilt.gravityY, tilt.gravityX) / GRAVITY_ANGLE_STEP_RAD)
+                    .roundToInt() * GRAVITY_ANGLE_STEP_RAD
+            } else {
+                (-PI / 2).toFloat()
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberGravityRotatedHighlight(
+    base: EdgeStroke,
+    extraDegrees: Float,
+): State<EdgeStroke> {
+    val angle = rememberQuantizedGravityAngle()
+    return remember(angle, base, extraDegrees) {
+        derivedStateOf {
+            val rad = angle.value + (extraDegrees * PI / 180.0).toFloat()
+            base.copy(
+                primary = base.primary.copy(
+                    x = LIGHT_REF_X + cos(rad),
+                    y = LIGHT_REF_Y + sin(rad),
+                ),
+            )
+        }
+    }
+}
 
 data class GlassNavItem(
     val route: String,
@@ -157,7 +220,8 @@ fun GlassBottomNavigation(
     val accentColor = colors.primary
     val tabContentColor = colors.onSurface
     val surfaceContainer = colors.surfaceContainer
-    val containerColor = surfaceContainer.copy(alpha = 0.4f)
+    val isBlurEnabled = isRuntimeShaderSupported()
+    val containerColor = if (isBlurEnabled) surfaceContainer.copy(alpha = 0.4f) else surfaceContainer
 
     val tabsBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
@@ -268,6 +332,8 @@ fun GlassBottomNavigation(
         }
     }
 
+    val baseHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = -45f)
+    val pillHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = 90f)
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
     val tabContent: @Composable RowScope.((Int) -> Unit) -> Unit = { activate ->
         items.forEachIndexed { index, item ->
@@ -325,39 +391,43 @@ fun GlassBottomNavigation(
                 }
                 .selectableGroup()
                 .graphicsLayer { translationX = panelOffset.value }
-                .shadow(
-                    elevation = 10.dp,
+                .dropShadow(
                     shape = pillShape,
-                    clip = false,
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.20f else 0.10f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.16f else 0.08f),
-                )
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { pillShape },
-                    effects = {
-                        vibrancy()
-                        blur(4.dp.toPx())
-                        lens(24.dp.toPx(), 24.dp.toPx())
-                    },
-                    highlight = {
-                        Highlight.Default.copy(alpha = if (isDark) 0.70f else 0.86f)
-                    },
-                    shadow = { Shadow(alpha = if (isDark) 0.20f else 0.10f) },
-                    layerBlock = {
-                        val width = size.width.coerceAtLeast(1f)
-                        val scale = lerp(
-                            1f,
-                            1f + 16.dp.toPx() / width,
-                            dampedDragAnimation.pressProgress,
-                        )
-                        scaleX = scale
-                        scaleY = scale
-                    },
-                    onDrawSurface = { drawRect(containerColor) },
+                    shadow = Shadow(
+                        radius = 10.dp,
+                        color = Color.Black,
+                        alpha = if (isDark) 0.2f else 0.1f,
+                    ),
                 )
                 .then(
-                    if (interactiveHighlight != null) {
+                    if (isBlurEnabled) {
+                        Modifier.drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { pillShape },
+                            effects = {
+                                padding = maxOf(padding, 40.dp.toPx())
+                                vibrancy()
+                                blur(4.dp.toPx(), 4.dp.toPx())
+                                lens(
+                                    refractionHeight = 24.dp.toPx(),
+                                    refractionAmount = 24.dp.toPx(),
+                                )
+                            },
+                            onDrawFront = { drawEdgeStroke(pillShape, baseHighlight.value, 0.75f) },
+                            layerBlock = {
+                                val width = size.width.coerceAtLeast(1f)
+                                val scale = lerp(1f, 1f + 16.dp.toPx() / width, dampedDragAnimation.pressProgress)
+                                scaleX = scale
+                                scaleY = scale
+                            },
+                            onDrawSurface = { drawRect(containerColor) },
+                        )
+                    } else {
+                        Modifier.background(containerColor, pillShape)
+                    }
+                )
+                .then(
+                    if (isBlurEnabled && interactiveHighlight != null) {
                         interactiveHighlight.modifier.then(interactiveHighlight.gestureModifier)
                     } else {
                         Modifier
@@ -376,6 +446,7 @@ fun GlassBottomNavigation(
             }
         }
 
+        if (isBlurEnabled) {
         CompositionLocalProvider(
             LocalFloatingBottomBarTabScale provides {
                 lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
@@ -393,8 +464,8 @@ fun GlassBottomNavigation(
                         shape = { pillShape },
                         effects = {
                             vibrancy()
-                            blur(4.dp.toPx())
-                            lens(24.dp.toPx(), 24.dp.toPx())
+                            blur(4.dp.toPx(), 4.dp.toPx())
+                            lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
                         },
                         onDrawSurface = { drawRect(containerColor) },
                     )
@@ -406,6 +477,7 @@ fun GlassBottomNavigation(
             )
         }
 
+        }
         if (tabWidthPx > 0f) {
             val tabWidthDp = with(density) { tabWidthPx.toDp() }
             Box(
@@ -419,46 +491,54 @@ fun GlassBottomNavigation(
                             -progressOffset + panelOffset.value
                         }
                     }
-                    .drawBackdrop(
-                        backdrop = combinedBackdrop,
-                        shape = { pillShape },
-                        effects = {
-                            val progress = dampedDragAnimation.pressProgress
-                            lens(
-                                10.dp.toPx() * progress,
-                                14.dp.toPx() * progress,
-                                depthEffect = true,
-                                chromaticAberration = true,
-                            )
-                        },
-                        highlight = {
-                            Highlight.Default.copy(alpha = 0.82f * dampedDragAnimation.pressProgress)
-                        },
-                        shadow = {
-                            Shadow(alpha = 0.18f * dampedDragAnimation.pressProgress)
-                        },
-                        innerShadow = {
-                            InnerShadow(
-                                radius = 8.dp * dampedDragAnimation.pressProgress,
-                                color = Color.Black.copy(alpha = 0.15f),
-                                alpha = dampedDragAnimation.pressProgress,
-                            )
-                        },
-                        layerBlock = {
-                            scaleX = dampedDragAnimation.scaleX
-                            scaleY = dampedDragAnimation.scaleY
-                            val velocity = dampedDragAnimation.velocity / 10f
-                            scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                            scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                        },
-                        onDrawSurface = {
-                            val progress = dampedDragAnimation.pressProgress
-                            drawRect(
-                                color = if (!isDark) Color.Black.copy(alpha = 0.1f)
-                                else Color.White.copy(alpha = 0.1f),
-                                alpha = 1f - progress,
-                            )
-                            drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                    .then(
+                        if (isBlurEnabled) {
+                            Modifier
+                                .drawBackdrop(
+                                    backdrop = combinedBackdrop,
+                                    shape = { pillShape },
+                                    effects = {
+                                        val progress = dampedDragAnimation.pressProgress
+                                        lens(
+                                            refractionHeight = 10.dp.toPx() * progress,
+                                            refractionAmount = 14.dp.toPx() * progress,
+                                            depthEffect = true,
+                                            chromaticAberration = 0.5f,
+                                        )
+                                    },
+                                    onDrawFront = {
+                                        drawEdgeStroke(
+                                            pillShape,
+                                            pillHighlight.value,
+                                            dampedDragAnimation.pressProgress,
+                                        )
+                                    },
+                                    layerBlock = {
+                                        scaleX = dampedDragAnimation.scaleX
+                                        scaleY = dampedDragAnimation.scaleY
+                                        val velocity = dampedDragAnimation.velocity / 10f
+                                        scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                                        scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                                    },
+                                    onDrawSurface = {
+                                        val progress = dampedDragAnimation.pressProgress
+                                        drawRect(
+                                            color = if (!isDark) Color.Black.copy(alpha = 0.1f)
+                                            else Color.White.copy(alpha = 0.1f),
+                                            alpha = 1f - progress,
+                                        )
+                                        drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                                    },
+                                )
+                                .innerShadow(shape = pillShape) {
+                                    InnerShadow(
+                                        radius = 8.dp * dampedDragAnimation.pressProgress,
+                                        color = Color.Black.copy(alpha = 0.15f),
+                                        alpha = dampedDragAnimation.pressProgress,
+                                    )
+                                }
+                        } else {
+                            Modifier.background(scheme.primary.copy(alpha = 0.15f), pillShape)
                         },
                     )
                     .height(56.dp)
