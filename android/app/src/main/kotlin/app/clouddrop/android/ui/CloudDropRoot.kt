@@ -27,7 +27,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -141,31 +144,47 @@ fun CloudDropRoot() {
                         .fillMaxSize()
                         .statusBarsPadding(),
                     enterTransition = {
-                        fadeIn(tween(durationMillis = 180)) +
+                        fadeIn(spring(dampingRatio = 0.92f, stiffness = 420f)) +
+                            scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = spring(dampingRatio = 0.90f, stiffness = 430f),
+                            ) +
                             slideInHorizontally(
-                                animationSpec = tween(durationMillis = 220),
-                                initialOffsetX = { fullWidth -> fullWidth / 24 },
+                                animationSpec = spring(dampingRatio = 0.92f, stiffness = 430f),
+                                initialOffsetX = { fullWidth -> fullWidth / 34 },
                             )
                     },
                     exitTransition = {
-                        fadeOut(tween(durationMillis = 130)) +
+                        fadeOut(tween(durationMillis = 115)) +
+                            scaleOut(
+                                targetScale = 0.992f,
+                                animationSpec = tween(durationMillis = 150),
+                            ) +
                             slideOutHorizontally(
-                                animationSpec = tween(durationMillis = 180),
-                                targetOffsetX = { fullWidth -> -fullWidth / 30 },
+                                animationSpec = tween(durationMillis = 155),
+                                targetOffsetX = { fullWidth -> -fullWidth / 42 },
                             )
                     },
                     popEnterTransition = {
-                        fadeIn(tween(durationMillis = 180)) +
+                        fadeIn(spring(dampingRatio = 0.92f, stiffness = 420f)) +
+                            scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = spring(dampingRatio = 0.90f, stiffness = 430f),
+                            ) +
                             slideInHorizontally(
-                                animationSpec = tween(durationMillis = 220),
-                                initialOffsetX = { fullWidth -> -fullWidth / 30 },
+                                animationSpec = spring(dampingRatio = 0.92f, stiffness = 430f),
+                                initialOffsetX = { fullWidth -> -fullWidth / 34 },
                             )
                     },
                     popExitTransition = {
-                        fadeOut(tween(durationMillis = 130)) +
+                        fadeOut(tween(durationMillis = 115)) +
+                            scaleOut(
+                                targetScale = 0.992f,
+                                animationSpec = tween(durationMillis = 150),
+                            ) +
                             slideOutHorizontally(
-                                animationSpec = tween(durationMillis = 180),
-                                targetOffsetX = { fullWidth -> fullWidth / 24 },
+                                animationSpec = tween(durationMillis = 155),
+                                targetOffsetX = { fullWidth -> fullWidth / 42 },
                             )
                     },
                 ) {
