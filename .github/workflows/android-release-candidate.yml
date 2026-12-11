@@ -126,25 +126,7 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
           disable-animations: true
           script: |
-            set -euo pipefail
-            APK_PATH="$GITHUB_WORKSPACE/android/app/build/outputs/apk/release/app-release.apk"
-            echo "Smoke-test APK: $APK_PATH"
-            test -s "$APK_PATH" || { echo "::error::Release APK missing or empty at $APK_PATH"; ls -la "$GITHUB_WORKSPACE/android/app/build/outputs/apk/release/" || true; exit 1; }
-            adb install -r "$APK_PATH"
-            adb shell pm grant app.clouddrop.android android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-            adb logcat -c
-            adb shell am force-stop app.clouddrop.android
-            adb shell am start -W -n app.clouddrop.android/.MainActivity
-            sleep 12
-            mkdir -p "$RUNNER_TEMP/clouddrop-smoke"
-            adb logcat -d -v time > "$RUNNER_TEMP/clouddrop-smoke/logcat.txt"
-            PID="$(adb shell pidof app.clouddrop.android | tr -d '\r' | xargs)"
-            if [ -z "$PID" ]; then
-              echo "::error::CloudDrop main process exited after launch"
-              grep -n -A30 -B8 'FATAL EXCEPTION\|AndroidRuntime' "$RUNNER_TEMP/clouddrop-smoke/logcat.txt" | tail -100 || true
-              exit 1
-            fi
-            echo "Android 16 startup smoke passed; process PID: $PID"
+            bash -euo pipefail -c 'APK="${{ github.workspace }}/android/app/build/outputs/apk/release/app-release.apk"; LOG="${{ runner.temp }}/clouddrop-smoke/logcat.txt"; mkdir -p "$(dirname "$LOG")"; echo "Smoke-test APK: $APK"; test -s "$APK"; adb wait-for-device; adb install -r "$APK"; adb shell pm grant app.clouddrop.android android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true; adb logcat -c; adb shell am force-stop app.clouddrop.android; adb shell am start -W -n app.clouddrop.android/.MainActivity; sleep 12; adb logcat -d -v time > "$LOG"; PID="$(adb shell pidof app.clouddrop.android | tr -d "\r" | xargs)"; if [ -z "$PID" ]; then echo "::error::CloudDrop main process exited after launch"; grep -n -A30 -B8 "FATAL EXCEPTION\\|AndroidRuntime" "$LOG" | tail -100 || true; exit 1; fi; echo "Android 16 startup smoke passed; process PID: $PID"'
 
       - name: 上传 Android 16 启动日志
         if: always()
