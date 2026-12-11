@@ -1,6 +1,5 @@
 package app.clouddrop.android.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -43,6 +43,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Offset
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -90,35 +91,49 @@ fun formatDate(ms: Long): String {
 @Composable
 fun GlassPageBackground(content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val backgroundBrush = remember(scheme.background, scheme.surfaceVariant) {
+        Brush.verticalGradient(
+            listOf(
+                scheme.background,
+                scheme.background.copy(alpha = 0.97f),
+                scheme.surfaceVariant.copy(alpha = 0.42f),
+            ),
+        )
+    }
+    val glowColors = remember(scheme.tertiary) {
+        listOf(
+            scheme.tertiary.copy(alpha = 0.095f),
+            scheme.tertiary.copy(alpha = 0.025f),
+            Color.Transparent,
+        )
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        scheme.background,
-                        scheme.background.copy(alpha = 0.97f),
-                        scheme.surfaceVariant.copy(alpha = 0.42f),
-                    )
-                )
-            )
+            .background(backgroundBrush),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val glow = androidx.compose.ui.geometry.Offset(size.width * 0.88f, size.height * 0.08f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        scheme.tertiary.copy(alpha = 0.095f),
-                        scheme.tertiary.copy(alpha = 0.025f),
-                        Color.Transparent,
-                    ),
-                    center = glow,
-                    radius = size.maxDimension * 0.56f,
-                ),
-                radius = size.maxDimension * 0.56f,
-                center = glow,
-            )
-        }
+        // Cache the radial brush for the current size/theme. The old Canvas allocated
+        // a new colors list and Brush on every redraw, including every scroll frame.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val glow = Offset(size.width * 0.88f, size.height * 0.08f)
+                    val radius = size.maxDimension * 0.56f
+                    val glowBrush = Brush.radialGradient(
+                        colors = glowColors,
+                        center = glow,
+                        radius = radius,
+                    )
+                    onDrawBehind {
+                        drawCircle(
+                            brush = glowBrush,
+                            radius = radius,
+                            center = glow,
+                        )
+                    }
+                },
+        )
         content()
     }
 }
@@ -130,7 +145,7 @@ fun SectionCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(21.dp)
+    val shape = remember { RoundedCornerShape(21.dp) }
     Card(
         modifier = modifier
             .fillMaxWidth()
