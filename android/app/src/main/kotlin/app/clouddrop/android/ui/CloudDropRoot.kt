@@ -23,6 +23,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -135,6 +140,34 @@ fun CloudDropRoot() {
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding(),
+                    enterTransition = {
+                        fadeIn(tween(durationMillis = 180)) +
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 220),
+                                initialOffsetX = { fullWidth -> fullWidth / 24 },
+                            )
+                    },
+                    exitTransition = {
+                        fadeOut(tween(durationMillis = 130)) +
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 180),
+                                targetOffsetX = { fullWidth -> -fullWidth / 30 },
+                            )
+                    },
+                    popEnterTransition = {
+                        fadeIn(tween(durationMillis = 180)) +
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 220),
+                                initialOffsetX = { fullWidth -> -fullWidth / 30 },
+                            )
+                    },
+                    popExitTransition = {
+                        fadeOut(tween(durationMillis = 130)) +
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 180),
+                                targetOffsetX = { fullWidth -> fullWidth / 24 },
+                            )
+                    },
                 ) {
                     composable("home") {
                         HomeScreen(
@@ -181,10 +214,10 @@ fun CloudDropRoot() {
                         if (currentRoute != route) {
                             nav.navigate(route) {
                                 popUpTo(nav.graph.startDestinationId) {
-                                    saveState = false
+                                    saveState = true
                                 }
                                 launchSingleTop = true
-                                restoreState = false
+                                restoreState = true
                             }
                         }
                     },
