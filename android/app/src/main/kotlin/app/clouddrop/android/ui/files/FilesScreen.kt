@@ -415,19 +415,31 @@ private fun FileCard(
     onDelete: () -> Unit,
     onRevoke: () -> Unit,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
     SectionCard(
         modifier = Modifier.clickable(enabled = selectionMode) { onSelect() },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (selectionMode) {
                 Checkbox(checked = selected, onCheckedChange = { onSelect() })
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(file.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
+                Text(
+                    file.name,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
                 Text(
                     "${file.ext.uppercase().ifBlank { "文件" }} · ${formatBytes(file.sizeBytes)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
             StatusChip(
@@ -444,57 +456,126 @@ private fun FileCard(
                     else -> Tone.Good
                 },
             )
+            Box {
+                TextButton(onClick = { menuExpanded = true }) { Text("更多") }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    if (shareUrl != null) {
+                        DropdownMenuItem(
+                            text = { Text("打开分享页") },
+                            onClick = {
+                                menuExpanded = false
+                                onOpen(shareUrl)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("复制分享链接") },
+                            onClick = {
+                                menuExpanded = false
+                                onCopy(shareUrl)
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("下载文件") },
+                        onClick = {
+                            menuExpanded = false
+                            onDownload()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("修改保存期限") },
+                        onClick = {
+                            menuExpanded = false
+                            onChangeExpiry()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                when {
+                                    restoringShare -> "正在生成分享链接…"
+                                    file.collectionRevoked -> "重新启用分享"
+                                    shareUrl == null -> "恢复分享链接"
+                                    else -> "重新生成分享链接"
+                                },
+                            )
+                        },
+                        enabled = !restoringShare,
+                        onClick = {
+                            menuExpanded = false
+                            onRestoreShare()
+                        },
+                    )
+                    if (file.collectionId != null && !file.collectionRevoked) {
+                        DropdownMenuItem(
+                            text = { Text("撤销分享") },
+                            onClick = {
+                                menuExpanded = false
+                                onRevoke()
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (deleting) "正在删除…" else "删除云端文件",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        },
+                        enabled = !deleting,
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        },
+                    )
+                }
+            }
         }
 
         MetaRow("上传日期", formatDate(file.createdAt))
         MetaRow("剩余时间", formatRemaining(file.remainingMs, file.permanent))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             if (shareUrl != null) {
-                OutlinedButton(onClick = { onCopy(shareUrl) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("复制链接", style = MaterialTheme.typography.labelLarge) }
-                OutlinedButton(onClick = { onOpen(shareUrl) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("打开", style = MaterialTheme.typography.labelLarge) }
-            }
-            OutlinedButton(onClick = onDownload, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("下载", style = MaterialTheme.typography.labelLarge) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = onChangeExpiry, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("改期限", style = MaterialTheme.typography.labelLarge) }
-            if (file.collectionId != null && !file.collectionRevoked) {
-                OutlinedButton(onClick = onRevoke, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("撤销分享", style = MaterialTheme.typography.labelLarge) }
+                OutlinedButton(
+                    onClick = { onCopy(shareUrl) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("复制链接", maxLines = 1)
+                }
+            } else {
+                Button(
+                    onClick = onRestoreShare,
+                    enabled = !restoringShare,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(if (restoringShare) "生成中…" else "恢复分享", maxLines = 1)
+                }
             }
             OutlinedButton(
-                onClick = onDelete,
-                enabled = !deleting,
+                onClick = onDownload,
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
             ) {
-                Text(if (deleting) "删除中…" else "删除", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+                Text("下载文件", maxLines = 1)
             }
         }
-        OutlinedButton(
-            onClick = onRestoreShare,
-            enabled = !restoringShare,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-        ) {
+
+        if (file.collectionRevoked || shareUrl == null) {
             Text(
-                when {
-                    restoringShare -> "正在生成…"
-                    file.collectionRevoked -> "重新启用分享"
-                    file.collectionId == null -> "创建分享链接"
-                    shareUrl == null -> "恢复分享链接"
-                    else -> "重新生成分享链接"
-                }
-            )
-        }
-        if (shareUrl == null || file.collectionId != null) {
-            val hint = when {
-                file.collectionId == null -> "该文件没有可用的分享集合。"
-                file.collectionRevoked -> "分享已撤销。重新启用会生成新链接，原链接将失效。"
-                shareUrl == null -> "本机没有保存这个分享链接。可恢复生成新链接，文件无需重新上传。"
-                else -> "需要更换链接时可重新生成；新链接生成后，旧链接将立即失效。"
-            }
-            Text(
-                hint,
+                if (file.collectionRevoked) {
+                    "分享已撤销。重新启用会生成新链接，原链接将失效。"
+                } else {
+                    "当前没有可用的分享链接，可从「更多」恢复或重新生成。"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
