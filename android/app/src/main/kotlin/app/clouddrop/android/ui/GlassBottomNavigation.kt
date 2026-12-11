@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -102,7 +104,7 @@ fun GlassBottomNavigation(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(widthPx, items.size) {
+                    .pointerInput(widthPx, items.size, selectedIndex) {
                         detectDragGestures(
                             onDragStart = { position ->
                                 dragging = true
@@ -156,9 +158,7 @@ fun GlassBottomNavigation(
                                 imageVector = item.icon,
                                 contentDescription = item.label,
                                 tint = tint,
-                                modifier = Modifier.size((21f + focus * 3f).dp).then(
-                                    Modifier,
-                                ).graphicsLayerCompat(scale),
+                                modifier = Modifier.size((21f + focus * 3f).dp).graphicsLayerCompat(scale),
                             )
                             Text(
                                 text = item.label,
