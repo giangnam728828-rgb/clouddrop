@@ -4,8 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,6 +62,10 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.Capsule
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -112,17 +113,18 @@ fun GlassBottomNavigation(
     val pressProgress by animateFloatAsState(
         targetValue = when {
             dragging -> 1f
-            pointerDown -> 0.22f
+            pointerDown -> 0.78f
             else -> 0f
         },
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
         label = "liquid-dock-press",
     )
 
-    val dockShape = RoundedCornerShape(36.dp)
-    val indicatorShape = RoundedCornerShape(31.dp)
+    val dockShape = remember { Capsule() }
+    val indicatorShape = remember { Capsule() }
     val tabsBackdrop = rememberLayerBackdrop()
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
+    val isDark = isSystemInDarkTheme()
 
     Box(
         modifier = modifier
@@ -147,31 +149,25 @@ fun GlassBottomNavigation(
                     backdrop = backdrop,
                     shape = { dockShape },
                     effects = {
-                        // The dock is wide: a softer frost and a larger lens read as glass,
-                        // while the content behind it remains recognisable.
-                        blur(22f)
+                        vibrancy()
+                        blur(with(density) { 14.dp.toPx() })
                         lens(
-                            refractionHeight = 29f,
-                            refractionAmount = 32f,
+                            refractionHeight = with(density) { 13.dp.toPx() },
+                            refractionAmount = with(density) { 23.dp.toPx() },
                             depthEffect = true,
                             chromaticAberration = false,
                         )
                     },
-                    highlight = { Highlight(width = 1.15.dp, alpha = 0.92f) },
-                    onDrawSurface = {
-                        drawRect(Color(0xFF1D2A3D).copy(alpha = 0.24f))
+                    highlight = {
+                        Highlight.Default.copy(alpha = if (isDark) 0.62f else 0.88f)
                     },
-                )
-                .border(
-                    width = 0.8.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.48f),
-                            Color(0xFFB8D8FF).copy(alpha = 0.18f),
-                            Color.White.copy(alpha = 0.07f),
-                        ),
-                    ),
-                    shape = dockShape,
+                    shadow = { Shadow(alpha = if (isDark) 0.18f else 0.10f) },
+                    onDrawSurface = {
+                        drawRect(
+                            if (isDark) Color(0xFF35404D).copy(alpha = 0.23f)
+                            else Color.White.copy(alpha = 0.48f)
+                        )
+                    },
                 ),
         ) {
             val slotWidth = (maxWidth - 8.dp) / items.size
@@ -191,11 +187,22 @@ fun GlassBottomNavigation(
                         backdrop = backdrop,
                         shape = { dockShape },
                         effects = {
-                            blur(8f)
-                            lens(20f, 24f)
+                            vibrancy()
+                            blur(with(density) { 8.dp.toPx() })
+                            lens(
+                                refractionHeight = with(density) { 10.dp.toPx() } * pressProgress,
+                                refractionAmount = with(density) { 15.dp.toPx() } * pressProgress,
+                                depthEffect = true,
+                            )
+                        },
+                        highlight = {
+                            Highlight.Default.copy(alpha = pressProgress * 0.62f)
                         },
                         onDrawSurface = {
-                            drawRect(Color(0xFF1D2A3D).copy(alpha = 0.24f))
+                            drawRect(
+                                if (isDark) Color(0xFF35404D).copy(alpha = 0.18f)
+                                else Color.White.copy(alpha = 0.34f)
+                            )
                         },
                     )
                     .fillMaxSize()
@@ -237,9 +244,9 @@ fun GlassBottomNavigation(
                     .fillMaxHeight()
                     .padding(horizontal = 3.dp, vertical = 5.dp)
                     .graphicsLayer {
-                        scaleX = 1f + pressProgress * 0.035f + stretch * 0.075f
-                        scaleY = 1f + pressProgress * 0.025f - stretch * 0.012f
-                        translationY = -with(density) { 1.5.dp.toPx() } * pressProgress
+                        scaleX = 1f + pressProgress * 0.055f + stretch * 0.070f
+                        scaleY = 1f + pressProgress * 0.035f - stretch * 0.014f
+                        translationY = -with(density) { 2.dp.toPx() } * pressProgress
                     }
                     .clip(indicatorShape)
                     .drawBackdrop(
@@ -247,34 +254,36 @@ fun GlassBottomNavigation(
                         shape = { indicatorShape },
                         effects = {
                             val lensProgress = pressProgress.coerceIn(0f, 1f)
-                            blur(5.5f + 2.5f * lensProgress)
+                            vibrancy()
+                            blur(with(density) { (5.dp + 3.dp * lensProgress).toPx() })
                             lens(
-                                refractionHeight = 12f + 12f * lensProgress,
-                                refractionAmount = 15f + 15f * lensProgress,
+                                refractionHeight = with(density) { (3.dp + 10.dp * lensProgress).toPx() },
+                                refractionAmount = with(density) { (5.dp + 18.dp * lensProgress).toPx() },
                                 depthEffect = true,
-                                chromaticAberration = lensProgress > 0.18f,
+                                chromaticAberration = lensProgress > 0.40f,
                             )
                         },
                         highlight = {
-                            Highlight(
-                                width = 1.0.dp,
-                                alpha = 0.34f + 0.58f * pressProgress,
+                            Highlight.Default.copy(alpha = 0.28f + 0.68f * pressProgress)
+                        },
+                        shadow = {
+                            Shadow(alpha = 0.12f + 0.18f * pressProgress)
+                        },
+                        innerShadow = {
+                            InnerShadow(
+                                radius = 5.dp * pressProgress,
+                                alpha = 0.18f * pressProgress,
                             )
                         },
                         onDrawSurface = {
-                            // At rest this reads as the deep-blue selected material.
-                            // While grabbed, the tint becomes lighter so the refracted
-                            // background is visible through the same capsule.
-                            drawRect(Color(0xFF14549A).copy(alpha = 0.47f - 0.22f * pressProgress))
+                            // Resting selection is a restrained blue glass tint.
+                            // Press/drag clears the tint so the live refracted source reads.
+                            val tintAlpha = 0.19f - 0.14f * pressProgress
                             drawRect(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.12f + 0.13f * pressProgress),
-                                        Color(0xFF4A9DFF).copy(alpha = 0.03f),
-                                        Color(0xFF061A35).copy(alpha = 0.10f),
-                                    ),
-                                ),
+                                (if (isDark) Color(0xFF2E83E8) else Color(0xFF2779D8))
+                                    .copy(alpha = tintAlpha)
                             )
+                            drawRect(Color.White.copy(alpha = 0.025f + 0.045f * pressProgress))
                         },
                     ),
             )
