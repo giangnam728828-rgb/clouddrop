@@ -7,7 +7,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,7 +45,10 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -291,45 +295,63 @@ fun GlassBottomNavigation(
                     .padding(horizontal = 4.dp)
                     .pointerInput(items.size) {
                         val velocityTracker = VelocityTracker()
-                        var fingerX = 0f
-                        var dragValue = latestSelectedIndex.toFloat()
-                        var lastHapticIndex = latestSelectedIndex
 
-                        detectDragGestures(
-                            onDragStart = { offset ->
-                                pointerDown = true
-                                fingerX = offset.x.coerceIn(0f, size.width.toFloat())
-                                dragValue = (
-                                    fingerX / size.width.coerceAtLeast(1) * items.size - 0.5f
-                                ).coerceIn(0f, items.lastIndex.toFloat())
-                                dragUpdates.trySend(dragValue)
-                                lastHapticIndex = dragValue.roundToInt()
-                                velocityTracker.resetTracking()
-                                velocityTracker.addPosition(
-                                    SystemClock.uptimeMillis(),
-                                    Offset(fingerX, 0f),
-                                )
-                                scope.launch { sliderPosition.stop() }
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                fingerX = (fingerX + dragAmount.x).coerceIn(0f, size.width.toFloat())
-                                val next = (
-                                    fingerX / size.width.coerceAtLeast(1) * items.size - 0.5f
-                                ).coerceIn(0f, items.lastIndex.toFloat())
-                                dragValue = next
-                                dragUpdates.trySend(next)
-                                velocityTracker.addPosition(
-                                    change.uptimeMillis,
-                                    Offset(fingerX, 0f),
-                                )
-                                val crossed = next.roundToInt()
-                                if (crossed != lastHapticIndex) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    lastHapticIndex = crossed
+                        // Mirror KernelSU's immediate press tracking: react on pointer-down,
+                        // not after a long-press timer or a separate drag-start timeout.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial,
+                            )
+                            pointerDown = true
+                            var fingerX = down.position.x.coerceIn(0f, size.width.toFloat())
+                            var dragValue = latestSelectedIndex.toFloat()
+                            var lastHapticIndex = latestSelectedIndex
+                            var movedHorizontally = false
+
+                            velocityTracker.resetTracking()
+                            velocityTracker.addPosition(
+                                down.uptimeMillis,
+                                Offset(fingerX, 0f),
+                            )
+                            sliderPosition.stop()
+
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (change.changedToUpIgnoreConsumed()) break
+
+                                    val delta = change.positionChangeIgnoreConsumed()
+                                    if (delta != Offset.Zero) {
+                                        change.consume()
+                                        fingerX = (fingerX + delta.x)
+                                            .coerceIn(0f, size.width.toFloat())
+                                        val next = (
+                                            fingerX / size.width.coerceAtLeast(1) * items.size - 0.5f
+                                        ).coerceIn(0f, items.lastIndex.toFloat())
+                                        dragValue = next
+                                        dragUpdates.trySend(next)
+                                        velocityTracker.addPosition(
+                                            change.uptimeMillis,
+                                            Offset(fingerX, 0f),
+                                        )
+
+                                        if (kotlin.math.abs(delta.x) > 0.5f) {
+                                            movedHorizontally = true
+                                        }
+                                        val crossed = next.roundToInt()
+                                        if (crossed != lastHapticIndex) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            lastHapticIndex = crossed
+                                        }
+                                    }
                                 }
-                            },
-                            onDragEnd = {
+                            } finally {
+                                pointerDown = false
+                            }
+
+                            if (movedHorizontally) {
                                 val slotPx = size.width.toFloat() / items.size.coerceAtLeast(1)
                                 val velocityInTabs = if (slotPx > 0f) {
                                     velocityTracker.calculateVelocity().x / slotPx
@@ -337,7 +359,6 @@ fun GlassBottomNavigation(
                                 val target = (dragValue + velocityInTabs * 0.10f)
                                     .roundToInt()
                                     .coerceIn(items.indices)
-                                pointerDown = false
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 scope.launch {
                                     sliderPosition.animateTo(
@@ -346,12 +367,12 @@ fun GlassBottomNavigation(
                                     )
                                     currentOnSelect(items[target].route)
                                 }
-                            },
-                            onDragCancel = {
-                                pointerDown = false
+                            } else {
+                                // A tap remains a normal tab click; let the child clickable
+                                // own navigation and restore the indicator to the current tab.
                                 dragUpdates.trySend(latestSelectedIndex.toFloat())
-                            },
-                        )
+                            }
+                        }
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
