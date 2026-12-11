@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,6 +47,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +64,7 @@ fun GlassBottomNavigation(
     onSelect: (String) -> Unit,
 ) {
     val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
+    val haptic = LocalHapticFeedback.current
     var dragging by remember { mutableStateOf(false) }
     var dragIndex by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
     val animatedIndex by animateFloatAsState(
@@ -118,6 +122,7 @@ fun GlassBottomNavigation(
                             onDragEnd = {
                                 val target = dragIndex.roundToInt().coerceIn(items.indices)
                                 dragging = false
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSelect(items[target].route)
                             },
                             onDragCancel = {
@@ -130,8 +135,10 @@ fun GlassBottomNavigation(
             ) {
                 items.forEachIndexed { index, item ->
                     val focus = (1f - abs(animatedIndex - index).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                    val interaction = remember { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
                     val scale by animateFloatAsState(
-                        targetValue = 1f + focus * 0.12f,
+                        targetValue = (1f + focus * 0.12f) * if (pressed) 0.96f else 1f,
                         animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f),
                         label = "nav-item-scale-$index",
                     )
@@ -145,7 +152,7 @@ fun GlassBottomNavigation(
                             .weight(1f)
                             .fillMaxHeight()
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = interaction,
                                 indication = null,
                                 role = Role.Tab,
                             ) { onSelect(item.route) },
