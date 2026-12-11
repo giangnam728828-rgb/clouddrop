@@ -36,7 +36,7 @@ jobs:
       - name: 安装 Android SDK 组件（platform 36）
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
           echo "已安装：$(ls "$ANDROID_HOME/platforms")"
           ls -lh "$ANDROID_HOME/build-tools/37.0.0" | head -5
 
