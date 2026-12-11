@@ -172,7 +172,7 @@ fun GlassBottomNavigation(
                     onDrawSurface = {
                         drawRect(
                             if (isDark) Color(0xFF101B20).copy(alpha = 0.17f)
-                            else Color(0xFFF3FAF8).copy(alpha = 0.18f)
+                            else Color(0xFFEFF6F4).copy(alpha = 0.25f)
                         )
                     },
                 )
@@ -286,7 +286,7 @@ fun GlassBottomNavigation(
                         onDrawSurface = {
                             val p = pressProgress.value
                             val idleTint = if (isDark) {
-                                Color.White.copy(alpha = 0.12f)
+                                Color.White.copy(alpha = 0.14f)
                             } else {
                                 scheme.onSurface.copy(alpha = 0.085f)
                                     .compositeOver(scheme.primary.copy(alpha = 0.055f))
