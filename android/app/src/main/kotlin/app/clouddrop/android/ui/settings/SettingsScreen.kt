@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -137,6 +138,7 @@ fun SettingsScreen(vm: SettingsViewModel) {
     var urlInput by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val scheme = MaterialTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
 
     LaunchedEffect(state.baseUrl) {
         if (urlInput.isEmpty()) urlInput = state.baseUrl
@@ -340,6 +342,26 @@ fun SettingsScreen(vm: SettingsViewModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
+        }
+
+        SectionCard(title = "开源许可") {
+            Text(
+                "本应用包含基于 KernelSU FloatingBottomBar 移植并修改的导航组件，整合版本按 GNU GPL-3.0 授权。软件不提供任何担保；你可以依照 GPL-3.0 条款复制、分发和修改。原 CloudDrop 代码的 MIT 许可文本保留在源码仓库的 LICENSE-MIT 文件中。",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = {
+                    uriHandler.openUri("https://github.com/giangnam728828-rgb/clouddrop/blob/prototype/liquid-glass-navigation/LICENSE")
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+            ) { Text("查看 GPL-3.0 许可证") }
+            TextButton(
+                onClick = {
+                    uriHandler.openUri("https://github.com/giangnam728828-rgb/clouddrop/blob/prototype/liquid-glass-navigation/THIRD_PARTY_NOTICES.md")
+                },
+            ) { Text("查看第三方组件与来源") }
         }
     }
 }
