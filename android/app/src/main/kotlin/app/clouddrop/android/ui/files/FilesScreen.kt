@@ -322,7 +322,8 @@ fun FilesScreen(
     val state by vm.state.collectAsState()
     var sortMenu by remember { mutableStateOf(false) }
     var expiryTarget by remember { mutableStateOf<RemoteFile?>(null) }
-    val visibleFiles = vm.visibleFiles()
+    // Reuse the filtered list during loading/progress/selection state updates.
+    val visibleFiles = remember(state.files, state.group) { vm.visibleFiles() }
     val scheme = MaterialTheme.colorScheme
 
     Column(
