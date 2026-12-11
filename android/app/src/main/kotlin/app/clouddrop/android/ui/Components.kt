@@ -153,21 +153,20 @@ fun SectionCard(
 }
 
 @Composable
-private fun AnimatedScale(
-    modifier: Modifier = Modifier,
+private fun animatedPressModifier(
+    modifier: Modifier,
     interactionSource: MutableInteractionSource,
-    content: @Composable () -> Unit,
-) {
+): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.965f else 1f,
         animationSpec = spring(dampingRatio = 0.58f, stiffness = 520f),
         label = "press-scale",
     )
-    Box(modifier = modifier.graphicsLayer {
+    return modifier.graphicsLayer {
         scaleX = scale
         scaleY = scale
-    }) { content() }
+    }
 }
 
 @Composable
@@ -180,23 +179,22 @@ fun AnimatedButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    AnimatedScale(modifier, interaction) {
-        MaterialButton(
-            onClick = onClick,
-            enabled = enabled,
-            shape = shape,
-            interactionSource = interaction,
-            elevation = ButtonDefaults.buttonElevation(
-                defaultElevation = 4.dp,
-                pressedElevation = 1.dp,
-                focusedElevation = 4.dp,
-                hoveredElevation = 5.dp,
-                disabledElevation = 0.dp,
-            ),
-            contentPadding = contentPadding,
-            content = content,
-        )
-    }
+    MaterialButton(
+        onClick = onClick,
+        modifier = animatedPressModifier(modifier, interaction),
+        enabled = enabled,
+        shape = shape,
+        interactionSource = interaction,
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = 4.dp,
+            pressedElevation = 1.dp,
+            focusedElevation = 4.dp,
+            hoveredElevation = 5.dp,
+            disabledElevation = 0.dp,
+        ),
+        contentPadding = contentPadding,
+        content = content,
+    )
 }
 
 @Composable
@@ -209,16 +207,15 @@ fun AnimatedOutlinedButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    AnimatedScale(modifier, interaction) {
-        MaterialOutlinedButton(
-            onClick = onClick,
-            enabled = enabled,
-            shape = shape,
-            interactionSource = interaction,
-            contentPadding = contentPadding,
-            content = content,
-        )
-    }
+    MaterialOutlinedButton(
+        onClick = onClick,
+        modifier = animatedPressModifier(modifier, interaction),
+        enabled = enabled,
+        shape = shape,
+        interactionSource = interaction,
+        contentPadding = contentPadding,
+        content = content,
+    )
 }
 
 @Composable
@@ -229,14 +226,13 @@ fun AnimatedTextButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    AnimatedScale(modifier, interaction) {
-        MaterialTextButton(
-            onClick = onClick,
-            enabled = enabled,
-            interactionSource = interaction,
-            content = content,
-        )
-    }
+    MaterialTextButton(
+        onClick = onClick,
+        modifier = animatedPressModifier(modifier, interaction),
+        enabled = enabled,
+        interactionSource = interaction,
+        content = content,
+    )
 }
 
 @Composable
