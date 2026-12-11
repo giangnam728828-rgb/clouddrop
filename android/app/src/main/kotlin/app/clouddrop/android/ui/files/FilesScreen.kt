@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import app.clouddrop.android.ui.AnimatedTextButton as TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -93,12 +96,6 @@ class FilesViewModel : ViewModel() {
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
     private var loadJob: Job? = null
-
-    init {
-        // Load as soon as the retained ViewModel is first created, rather than
-        // waiting for an unrelated navigation or upload event.
-        refresh()
-    }
 
     fun setQuery(q: String) {
         _state.update { it.copy(query = q) }
@@ -148,9 +145,11 @@ class FilesViewModel : ViewModel() {
                 order = request.sort.order,
                 limit = 200,
             )
-            val taskShares = AppGraph.db.allTasks()
-                .mapNotNull { t -> t.fileId?.let { id -> if (t.shareUrl != null) id to t.shareUrl else null } }
-                .toMap()
+            val taskShares = withContext(Dispatchers.IO) {
+                AppGraph.db.allTasks()
+                    .mapNotNull { t -> t.fileId?.let { id -> if (t.shareUrl != null) id to t.shareUrl else null } }
+                    .toMap()
+            }
             val localShares = page.items.mapNotNull { file ->
                 val url = file.collectionId?.let { AppGraph.settings.getShareUrl(it) } ?: taskShares[file.id]
                 if (url != null) file.id to url else null
@@ -320,6 +319,9 @@ fun FilesScreen(
     onOpenUrl: (String) -> Unit,
 ) {
     val state by vm.state.collectAsState()
+    // Do not fetch the 200-item cloud file page at app startup. Load only when
+    // the user actually opens the library; re-entry also refreshes stale state.
+    LaunchedEffect(vm) { vm.refresh() }
     var sortMenu by remember { mutableStateOf(false) }
     var expiryTarget by remember { mutableStateOf<RemoteFile?>(null) }
     // Reuse the filtered list during loading/progress/selection state updates.
