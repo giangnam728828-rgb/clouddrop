@@ -469,6 +469,9 @@ fun GlassBottomNavigation(
                         onDrawSurface = { drawRect(containerColor) },
                     )
                     .then(interactiveHighlight?.modifier ?: Modifier)
+                    // The invisible sampling row must occupy the exact same four tab slots
+                    // as the visible Row; otherwise the lens samples icons at shifted x positions.
+                    .fillMaxWidth()
                     .height(56.dp)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
