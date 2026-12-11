@@ -78,10 +78,13 @@ fun formatRemaining(remainingMs: Long?, permanent: Boolean): String {
     }
 }
 
+private val dateFormatter = ThreadLocal.withInitial {
+    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
+}
+
 fun formatDate(ms: Long): String {
     if (ms <= 0) return "—"
-    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
-    return fmt.format(java.util.Date(ms))
+    return dateFormatter.get().format(java.util.Date(ms))
 }
 
 /**
