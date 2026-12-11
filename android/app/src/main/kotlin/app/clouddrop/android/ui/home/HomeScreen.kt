@@ -75,7 +75,7 @@ class HomeViewModel : ViewModel() {
         job = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             val health = runCatching { AppGraph.api.health() }.getOrNull()
-            val logged = AppGraph.loggedIn
+            val logged = withContext(Dispatchers.IO) { AppGraph.loggedIn }
             val localPending = withContext(Dispatchers.IO) { AppGraph.db.pendingCount() }
             if (!logged) {
                 _state.update {
