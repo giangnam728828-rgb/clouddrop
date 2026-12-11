@@ -86,6 +86,8 @@ data class CompleteResult(val fileId: String, val share: ShareInfo?)
 
 data class LoginResult(val token: String, val expiresAt: Long)
 
+private const val AUTH_REQUIRED_HEADER = "X-CloudDrop-Auth-Required"
+
 class ApiClient(private val settings: AppSettings, private val secureStore: SecureStore) {
 
     @Volatile
@@ -96,6 +98,18 @@ class ApiClient(private val settings: AppSettings, private val secureStore: Secu
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
+        .addInterceptor { chain ->
+            // Request construction may happen from Compose's main thread. Decrypt
+            // the Android Keystore token only after OkHttp has moved onto its worker.
+            val original = chain.request()
+            val authRequired = original.header(AUTH_REQUIRED_HEADER) == "true"
+            val builder = original.newBuilder().removeHeader(AUTH_REQUIRED_HEADER)
+            if (authRequired) {
+                val token = secureStore.loadToken()
+                if (!token.isNullOrBlank()) builder.header("Authorization", "Bearer $token")
+            }
+            chain.proceed(builder.build())
+        }
         .build()
 
     /** 分片直传用：单次要传 64MiB，给足超时 */
@@ -119,10 +133,7 @@ class ApiClient(private val settings: AppSettings, private val secureStore: Secu
         absoluteUrl: String? = null,
     ): Request {
         val builder = Request.Builder().url(absoluteUrl ?: urlOf(path))
-        if (auth) {
-            val token = secureStore.loadToken()
-            if (!token.isNullOrBlank()) builder.header("Authorization", "Bearer $token")
-        }
+        if (auth) builder.header(AUTH_REQUIRED_HEADER, "true")
         builder.header("Accept", "application/json")
         val json = body?.toString()
         val requestBody: RequestBody? = when {
@@ -178,7 +189,7 @@ class ApiClient(private val settings: AppSettings, private val secureStore: Secu
         val text = execute(buildRequest("POST", "/api/admin/login", body, auth = false))
         val o = JSONObject(text)
         val result = LoginResult(o.optString("token"), o.optLong("expiresAt"))
-        secureStore.saveToken(result.token)
+        withContext(Dispatchers.IO) { secureStore.saveToken(result.token) }
         return result
     }
 
