@@ -25,10 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -141,34 +138,11 @@ fun CloudDropRoot() {
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding(),
-                    enterTransition = {
-                        fadeIn(tween(durationMillis = 145)) +
-                            slideInHorizontally(
-                                animationSpec = tween(durationMillis = 175),
-                                initialOffsetX = { fullWidth -> fullWidth / 38 },
-                            )
-                    },
-                    exitTransition = {
-                        fadeOut(tween(durationMillis = 120)) +
-                            slideOutHorizontally(
-                                animationSpec = tween(durationMillis = 155),
-                                targetOffsetX = { fullWidth -> -fullWidth / 46 },
-                            )
-                    },
-                    popEnterTransition = {
-                        fadeIn(tween(durationMillis = 145)) +
-                            slideInHorizontally(
-                                animationSpec = tween(durationMillis = 175),
-                                initialOffsetX = { fullWidth -> -fullWidth / 38 },
-                            )
-                    },
-                    popExitTransition = {
-                        fadeOut(tween(durationMillis = 120)) +
-                            slideOutHorizontally(
-                                animationSpec = tween(durationMillis = 155),
-                                targetOffsetX = { fullWidth -> fullWidth / 46 },
-                            )
-                    },
+                    // Short fade only: avoid animating two full page trees with offsets.
+                    enterTransition = { fadeIn(tween(durationMillis = 100)) },
+                    exitTransition = { fadeOut(tween(durationMillis = 80)) },
+                    popEnterTransition = { fadeIn(tween(durationMillis = 100)) },
+                    popExitTransition = { fadeOut(tween(durationMillis = 80)) },
                 ) {
                     composable("home") {
                         HomeScreen(
