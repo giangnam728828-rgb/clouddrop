@@ -251,8 +251,10 @@ class FilesViewModel : ViewModel() {
                 val collectionId = share.collectionId
                     ?: throw IllegalStateException("服务器没有返回分享集合 ID")
                 AppGraph.settings.saveShareUrl(collectionId, url)
-                AppGraph.db.updateShareForCollection(collectionId, url, share.token)
-                AppGraph.db.updateShareForFile(fileId, collectionId, url, share.token)
+                withContext(Dispatchers.IO) {
+                    AppGraph.db.updateShareForCollection(collectionId, url, share.token)
+                    AppGraph.db.updateShareForFile(fileId, collectionId, url, share.token)
+                }
                 _state.update { current ->
                     val memberFiles = current.files.map { item ->
                         if (item.id == fileId || (file.collectionId != null && item.collectionId == file.collectionId)) {
@@ -296,7 +298,9 @@ class FilesViewModel : ViewModel() {
             try {
                 AppGraph.api.revokeShare(collectionId)
                 AppGraph.settings.removeShareUrl(collectionId)
-                AppGraph.db.updateShareForCollection(collectionId, null, null)
+                withContext(Dispatchers.IO) {
+                    AppGraph.db.updateShareForCollection(collectionId, null, null)
+                }
                 _state.update { current ->
                     val memberIds = current.files.filter { it.collectionId == collectionId }.map { it.id }
                     current.copy(
