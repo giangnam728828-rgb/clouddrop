@@ -222,11 +222,15 @@ class ApiClient(private val settings: AppSettings, private val secureStore: Secu
         if (query.isNotBlank()) sb.append("&q=").append(java.net.URLEncoder.encode(query, "UTF-8"))
         if (ext.isNotBlank()) sb.append("&ext=").append(java.net.URLEncoder.encode(ext, "UTF-8"))
         val text = execute(buildRequest("GET", sb.toString()))
-        val o = JSONObject(text)
-        val array = o.optJSONArray("items") ?: JSONArray()
-        val items = ArrayList<RemoteFile>(array.length())
-        for (i in 0 until array.length()) items.add(parseFile(array.getJSONObject(i)))
-        return FilePage(items, o.optInt("total"))
+        // Parsing a large file response can be noticeable on mid-range phones.
+        // Keep JSON decoding and RemoteFile mapping off the Compose/UI thread.
+        return withContext(Dispatchers.Default) {
+            val o = JSONObject(text)
+            val array = o.optJSONArray("items") ?: JSONArray()
+            val items = ArrayList<RemoteFile>(array.length())
+            for (i in 0 until array.length()) items.add(parseFile(array.getJSONObject(i)))
+            FilePage(items, o.optInt("total"))
+        }
     }
 
     suspend fun deleteFile(id: String) {
