@@ -2,6 +2,7 @@ package app.clouddrop.android.ui.tasks
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
@@ -159,7 +160,11 @@ fun TasksScreen(
             }
         }
 
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 118.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             items(state.tasks, key = { it.id }) { task ->
                 val live = state.progress[task.id]
                 val uploaded = live?.bytesUploaded ?: task.bytesUploaded
