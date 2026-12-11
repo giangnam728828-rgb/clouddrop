@@ -51,8 +51,8 @@ import app.clouddrop.android.ui.tasks.TasksScreen
 import app.clouddrop.android.ui.tasks.TasksViewModel
 import app.clouddrop.android.ui.upload.UploadScreen
 import app.clouddrop.android.ui.upload.UploadViewModel
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 
 private val NAV_ITEMS = listOf(
