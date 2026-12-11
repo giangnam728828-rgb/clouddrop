@@ -40,6 +40,10 @@ import app.clouddrop.android.ui.formatDate
 import app.clouddrop.android.ui.formatRemaining
 import app.clouddrop.android.upload.UploadService
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,33 +54,20 @@ class TasksViewModel(app: android.app.Application) : androidx.lifecycle.AndroidV
 
     data class State(
         val tasks: List<UploadTask> = emptyList(),
-        val progress: Map<String, TaskProgress> = emptyMap(),
     )
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
+    private var refreshJob: Job? = null
 
-    init {
-        viewModelScope.launch {
-            AppGraph.engine.progress.collect { map ->
-                _state.update { it.copy(progress = map) }
-            }
-        }
-        viewModelScope.launch {
-            AppGraph.engine.changes.collect { refresh() }
-        }
-        refresh()
-        viewModelScope.launch {
-            // 进度条与速度需要持续刷新
-            while (true) {
-                delay(800)
-                if (_state.value.progress.isNotEmpty()) refresh()
-            }
-        }
-    }
-
+    // SQLite reads run on IO, never on the main thread. Refreshes are coalesced so
+    // several status events cannot queue redundant full-table reads.
     fun refresh() {
-        _state.update { it.copy(tasks = AppGraph.db.allTasks()) }
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            val tasks = withContext(Dispatchers.IO) { AppGraph.db.allTasks() }
+            _state.update { it.copy(tasks = tasks) }
+        }
     }
 
     fun pause(id: String) {
@@ -138,7 +129,21 @@ fun TasksScreen(
     onOpen: (String) -> Unit,
 ) {
     val state by vm.state.collectAsState()
-    LaunchedEffect(Unit) { vm.refresh() }
+    // This collector exists only while the task page is on screen. Hidden routes
+    // no longer keep a background DB refresh loop alive.
+    LaunchedEffect(vm) {
+        vm.refresh()
+        AppGraph.engine.changes.collect { vm.refresh() }
+    }
+    // UploadEngine can report every small socket read. Sample its StateFlow at a
+    // bounded UI cadence so progress remains smooth without recomposing per buffer.
+    val liveProgress by produceState(initialValue = AppGraph.engine.progress.value) {
+        while (true) {
+            val latest = AppGraph.engine.progress.value
+            if (latest != value) value = latest
+            delay(if (latest.isEmpty()) 400L else 100L)
+        }
+    }
 
     val running = state.tasks.count { it.status == UploadTask.STATUS_UPLOADING }
     val waiting = state.tasks.count { it.status == UploadTask.STATUS_QUEUED || it.status == UploadTask.STATUS_PAUSED }
@@ -222,7 +227,7 @@ fun TasksScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(state.tasks, key = { it.id }) { task ->
-                val live = state.progress[task.id]
+                val live = liveProgress[task.id]
                 val uploaded = live?.bytesUploaded ?: task.bytesUploaded
                 val speed = live?.bytesPerSecond ?: 0L
                 val ratio = if (task.sizeBytes > 0) {
