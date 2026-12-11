@@ -147,7 +147,7 @@ jobs:
                 values = (node.attrib.get("text", ""), node.attrib.get("content-desc", ""))
                 if any(wanted == value or wanted in value for value in values):
                     bounds = node.attrib.get("bounds", "")
-                    match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", bounds)
+                    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
                     if match:
                         x1, y1, x2, y2 = map(int, match.groups())
                         matches.append((y2, (x1 + x2) // 2, (y1 + y2) // 2))
