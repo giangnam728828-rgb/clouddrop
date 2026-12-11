@@ -43,6 +43,8 @@ import java.util.concurrent.ConcurrentHashMap
  *  - 每个成功分片的 partNumber + ETag 立刻落 SQLite，App 被杀也能续
  *  - 上传前先与服务端对账，只补真正缺失的分片
  */
+private const val PROGRESS_EMIT_INTERVAL_MS = 100L
+
 class UploadEngine(
     private val context: Context,
     private val db: UploadDb,
@@ -51,6 +53,9 @@ class UploadEngine(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val active = ConcurrentHashMap.newKeySet<String>()
+    // Compose only needs progress at human-visible cadence. Socket reads can arrive
+    // much faster (one callback per buffer), so throttle map copies to 10 updates/sec/task.
+    private val lastProgressEmitAt = ConcurrentHashMap<String, Long>()
 
     private val _progress = MutableStateFlow<Map<String, TaskProgress>>(emptyMap())
     val progress: StateFlow<Map<String, TaskProgress>> = _progress.asStateFlow()
@@ -221,6 +226,7 @@ class UploadEngine(
             emitChange(taskId)
         } finally {
             active.remove(taskId)
+            lastProgressEmitAt.remove(taskId)
             _progress.update { it - taskId }
             lastError?.let { }
         }
@@ -342,6 +348,18 @@ class UploadEngine(
     }
 
     private fun updateProgress(task: UploadTask, uploaded: Long, speed: Long) {
+        val now = SystemClock.elapsedRealtime()
+        var shouldEmit = false
+        lastProgressEmitAt.compute(task.id) { _, previous ->
+            if (previous == null || now - previous >= PROGRESS_EMIT_INTERVAL_MS) {
+                shouldEmit = true
+                now
+            } else {
+                previous
+            }
+        }
+        if (!shouldEmit) return
+
         _progress.update { current ->
             current + (
                 task.id to TaskProgress(
