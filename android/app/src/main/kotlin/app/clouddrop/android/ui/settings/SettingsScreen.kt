@@ -32,6 +32,8 @@ import app.clouddrop.android.data.AppGraph
 import app.clouddrop.android.data.AppSettings
 import app.clouddrop.android.data.Stats
 import app.clouddrop.android.ui.MetaRow
+import app.clouddrop.android.ui.MetricTile
+import app.clouddrop.android.ui.PageHeading
 import app.clouddrop.android.ui.SectionCard
 import app.clouddrop.android.ui.StatusChip
 import app.clouddrop.android.ui.Tone
@@ -133,6 +135,7 @@ fun SettingsScreen(vm: SettingsViewModel) {
     val state by vm.state.collectAsState()
     var urlInput by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    val scheme = MaterialTheme.colorScheme
 
     LaunchedEffect(state.baseUrl) {
         if (urlInput.isEmpty()) urlInput = state.baseUrl
@@ -140,120 +143,201 @@ fun SettingsScreen(vm: SettingsViewModel) {
 
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .padding(bottom = 118.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .padding(bottom = 124.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        PageHeading(
+            title = "设置",
+            subtitle = "连接、账号与传输偏好",
+            eyebrow = "PREFERENCES",
+        )
 
-        SectionCard(title = "服务器") {
+        SectionCard {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("连接状态", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (state.loggedIn) "已连接管理员账号" else "尚未登录管理员账号",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                StatusChip(
+                    if (state.loggedIn) "已登录" else "未登录",
+                    if (state.loggedIn) Tone.Good else Tone.Warn,
+                )
+            }
+            if (state.stats != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                    MetricTile(
+                        label = "已用空间",
+                        value = formatBytes(state.stats!!.usedBytes),
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricTile(
+                        label = "云端文件",
+                        value = state.stats!!.readyFiles.toString(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        SectionCard(title = "服务器地址") {
+            Text(
+                "填写 CloudDrop Worker 的服务地址。",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
             OutlinedTextField(
                 value = urlInput,
                 onValueChange = { urlInput = it },
                 label = { Text("Worker 地址") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { vm.saveBaseUrl(urlInput) }, modifier = Modifier.weight(1f)) { Text("保存地址") }
-                OutlinedButton(onClick = { vm.refreshStats() }, modifier = Modifier.weight(1f)) { Text("测试连接") }
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Button(
+                    onClick = { vm.saveBaseUrl(urlInput) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text("保存地址") }
+                OutlinedButton(
+                    onClick = { vm.refreshStats() },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text("测试连接") }
             }
             Text(
                 "例：https://clouddrop-api.你的子域.workers.dev",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = scheme.onSurfaceVariant,
             )
         }
 
         SectionCard(title = "管理员账号") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                StatusChip(if (state.loggedIn) "已登录" else "未登录", if (state.loggedIn) Tone.Good else Tone.Warn)
-                Text(
-                    if (state.loggedIn) "会话凭据由 Android Keystore 加密保存在本机" else "只有一个管理员账号，密码由部署者设置",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                if (state.loggedIn) {
+                    "会话凭据已加密保存在本机。"
+                } else {
+                    "登录后可查看存储用量和管理云端文件。"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
             if (!state.loggedIn) {
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
                     label = { Text("管理员密码") },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(onClick = {
-                    vm.login(password)
-                    password = ""
-                }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (state.busy) "登录中…" else "登录")
+                Button(
+                    onClick = {
+                        vm.login(password)
+                        password = ""
+                    },
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text(if (state.busy) "正在登录…" else "登录")
                 }
             } else {
-                OutlinedButton(onClick = { vm.logout() }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
-                    Text("退出登录（清除本机会话）")
+                OutlinedButton(
+                    onClick = { vm.logout() },
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text(if (state.busy) "正在退出…" else "退出登录")
                 }
             }
         }
 
-        SectionCard(title = "上传参数") {
-            Text("并发分片数：${state.parallel}", fontWeight = FontWeight.Medium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        SectionCard(title = "传输偏好") {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("并发分片数", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "当前设置：${state.parallel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                StatusChip("${state.parallel} 路并发", Tone.Neutral)
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            ) {
                 listOf(1, 2, 3, 4, 5).forEach { n ->
-                    OutlinedButton(onClick = { vm.setParallel(n) }) {
-                        Text(if (n == state.parallel) "● $n" else "$n")
+                    OutlinedButton(
+                        onClick = { vm.setParallel(n) },
+                        shape = RoundedCornerShape(13.dp),
+                    ) {
+                        Text(if (n == state.parallel) "✓ $n" else "$n")
                     }
                 }
             }
             Text(
-                "Wi-Fi 下 3 个并发通常最快；蜂窝网络建议 2。分片大小由文件大小自动决定（默认 64MiB，片数超过 10000 自动加大）。",
+                "Wi-Fi 下通常可使用 3 路；蜂窝网络可适当降低。分片大小由文件体积自动决定。",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = scheme.onSurfaceVariant,
             )
         }
 
-        SectionCard(title = "存储额度") {
+        SectionCard(title = "存储用量") {
             val stats = state.stats
             if (stats == null) {
                 Text(
-                    if (state.loggedIn) "加载中…" else "登录后可查看",
+                    if (state.loggedIn) "正在读取存储统计…" else "登录后可查看存储统计。",
                     style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
                 )
             } else {
-                MetaRow("已用", formatBytes(stats.usedBytes))
-                MetaRow("上限", formatBytes(stats.limitBytes))
-                MetaRow("文件数", "${stats.readyFiles}")
-                MetaRow("对象存储写操作（今日）", "${stats.r2ClassA}")
+                MetaRow("已使用", formatBytes(stats.usedBytes))
+                MetaRow("空间上限", formatBytes(stats.limitBytes))
+                MetaRow("文件数量", stats.readyFiles.toString())
+                MetaRow("今日存储写操作", stats.r2ClassA.toString())
                 if (stats.r2Alert) {
-                    Text("应用侧存储写操作计数偏高，请到 Backblaze 控制台核对实际用量与费用", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "应用侧存储写操作计数偏高，请到 Backblaze 控制台核对实际用量与费用。",
+                        color = scheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         }
 
-        state.message?.let {
+        state.message?.let { message ->
             SectionCard {
-                Text(it, color = MaterialTheme.colorScheme.primary)
-                TextButton(onClick = { vm.clearMessages() }) { Text("知道了") }
+                Text(message, color = scheme.primary, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { vm.clearMessages() }) { Text("关闭") }
             }
         }
-        state.error?.let {
+        state.error?.let { error ->
             SectionCard {
-                Text(it, color = MaterialTheme.colorScheme.error)
+                Text(error, color = scheme.error, fontWeight = FontWeight.SemiBold)
                 TextButton(onClick = { vm.clearMessages() }) { Text("关闭") }
             }
         }
 
-        SectionCard(title = "关于") {
-            MetaRow("应用", "CloudDrop")
-            MetaRow("版本", "1.0.7" + if (state.version.isBlank()) "" else "（服务端 ${state.version}）")
+        SectionCard(title = "关于 CloudDrop") {
+            MetaRow("应用版本", "1.0.7")
+            if (state.version.isNotBlank()) MetaRow("服务端版本", state.version)
             MetaRow("包名", "app.clouddrop.android")
             Text(
-                "CloudDrop 使用 Workers + D1 + Backblaze B2 + Pages；各服务有免费额度，超出额度可能收费。" +
-                    "应用级额度保护不等于 Cloudflare 账户账单硬上限，请自行留意控制台用量。",
+                "CloudDrop 使用 Workers、D1、Backblaze B2 与 Pages 提供文件中转服务。各服务有免费额度，超出额度可能收费；应用侧额度保护不等于云服务账户账单硬上限。",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = scheme.onSurfaceVariant,
             )
         }
     }
