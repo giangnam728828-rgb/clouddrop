@@ -45,6 +45,8 @@ import app.clouddrop.android.ui.PageHeading
 import app.clouddrop.android.ui.formatBytes
 import app.clouddrop.android.ui.formatDate
 import app.clouddrop.android.ui.formatRemaining
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -92,19 +94,23 @@ class UploadViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addDocuments(uris: List<Uri>) {
         val ctx = getApplication<Application>()
-        val resolver = ctx.contentResolver
-        var skipped = 0
-        val added = ArrayList<Picked>()
-        for (uri in uris) {
-            try {
-                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: SecurityException) {
-                // 某些 provider 不支持持久授权，仍可用当前会话权限上传
+        viewModelScope.launch(Dispatchers.IO) {
+            val resolver = ctx.contentResolver
+            var skipped = 0
+            val added = ArrayList<Picked>(uris.size)
+            for (uri in uris) {
+                try {
+                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: SecurityException) {
+                    // 某些 provider 不支持持久授权，仍可用当前会话权限上传
+                }
+                val picked = queryMeta(uri)
+                if (picked == null) skipped++ else added.add(picked)
             }
-            val picked = queryMeta(uri)
-            if (picked == null) skipped++ else added.add(picked)
+            _state.update {
+                it.copy(items = it.items + added, skipped = it.skipped + skipped, error = null)
+            }
         }
-        _state.update { it.copy(items = it.items + added, skipped = it.skipped + skipped, error = null) }
     }
 
     fun addTree(treeUri: Uri) {
@@ -113,7 +119,7 @@ class UploadViewModel(app: Application) : AndroidViewModel(app) {
             ctx.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: SecurityException) {
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             _state.update { it.copy(busy = true, error = null) }
             val root = DocumentFile.fromTreeUri(ctx, treeUri)
             if (root == null || !root.isDirectory) {
@@ -188,30 +194,36 @@ class UploadViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
 
-                val now = System.currentTimeMillis()
-                for (item in st.items) {
-                    val plan = PartPlan.compute(item.size)
-                    val taskId = UUID.randomUUID().toString()
-                    AppGraph.db.insertTask(
-                        UploadTask(
-                            id = taskId,
-                            uri = item.uri,
-                            displayName = item.name,
-                            sizeBytes = item.size,
-                            mimeType = item.mime,
-                            sessionId = null,
-                            fileId = null,
-                            partSize = plan.partSize,
-                            totalParts = plan.totalParts,
-                            status = UploadTask.STATUS_QUEUED,
-                            bytesUploaded = 0,
-                            expiresAt = expiresAt,
-                            collectionId = collectionId,
-                            shareToken = shareToken,
-                            shareUrl = shareUrl,
-                            error = null,
-                            createdAt = now,
-                            updatedAt = now,
+                withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    for (item in st.items) {
+                        val plan = PartPlan.compute(item.size)
+                        val taskId = UUID.randomUUID().toString()
+                        AppGraph.db.insertTask(
+                            UploadTask(
+                                id = taskId,
+                                uri = item.uri,
+                                displayName = item.name,
+                                sizeBytes = item.size,
+                                mimeType = item.mime,
+                                sessionId = null,
+                                fileId = null,
+                                partSize = plan.partSize,
+                                totalParts = plan.totalParts,
+                                status = UploadTask.STATUS_QUEUED,
+                                bytesUploaded = 0,
+                                expiresAt = expiresAt,
+                                collectionId = collectionId,
+                                shareToken = shareToken,
+                                shareUrl = shareUrl,
+                                error = null,
+                                createdAt = now,
+                                updatedAt = now,
+                            ),
+                        )
+                    }
+                }
+
                         ),
                     )
                 }
