@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -281,25 +283,27 @@ fun FilesScreen(
     val state by vm.state.collectAsState()
     var sortMenu by remember { mutableStateOf(false) }
     var expiryTarget by remember { mutableStateOf<RemoteFile?>(null) }
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("文件管理", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Row {
-                TextButton(onClick = { sortMenu = true }) { Text(state.sort.label) }
-                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                    FileSort.entries.forEach { s ->
-                        DropdownMenuItem(text = { Text(s.label) }, onClick = {
-                            vm.setSort(s)
-                            sortMenu = false
-                        })
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    TextButton(onClick = { sortMenu = true }) { Text(state.sort.label, maxLines = 1) }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        FileSort.entries.forEach { s ->
+                            DropdownMenuItem(text = { Text(s.label) }, onClick = {
+                                vm.setSort(s)
+                                sortMenu = false
+                            })
+                        }
                     }
                 }
                 TextButton(onClick = { vm.toggleSelectionMode() }) {
-                    Text(if (state.selectionMode) "退出多选" else "多选")
+                    Text(if (state.selectionMode) "退出多选" else "多选", maxLines = 1)
                 }
             }
         }
@@ -347,7 +351,7 @@ fun FilesScreen(
             }
         }
 
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(vm.visibleFiles(), key = { it.id }) { file ->
                 FileCard(
                     file = file,
