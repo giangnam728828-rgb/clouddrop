@@ -1,5 +1,6 @@
 package app.clouddrop.android.ui.settings
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -198,7 +199,7 @@ fun SettingsScreen(vm: SettingsViewModel) {
 
         SectionCard(title = "上传参数") {
             Text("并发分片数：${state.parallel}", fontWeight = FontWeight.Medium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 listOf(1, 2, 3, 4, 5).forEach { n ->
                     OutlinedButton(onClick = { vm.setParallel(n) }) {
                         Text(if (n == state.parallel) "● $n" else "$n")
