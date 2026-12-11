@@ -17,9 +17,9 @@ concurrency:
 
 jobs:
   build:
-    name: 测试并上传 1.0.7 正式签名 APK
+    name: 测试、启动验证并上传 1.0.7 正式签名 APK
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -84,6 +84,45 @@ jobs:
           sha256sum "$APK"
           echo "APK version and original signing certificate verified."
 
+      - name: 配置 Android 模拟器硬件加速与兼容回退
+        run: |
+          set -euo pipefail
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "KVM is available; Android Emulator can use hardware acceleration."
+          else
+            echo "KVM is unavailable; enabling the Android Emulator TCG compatibility flag."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
+      - name: Android 16 模拟器启动冒烟测试（正式签名 APK）
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: auto
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: |
+            bash -euo pipefail -c 'APK="${{ github.workspace }}/android/app/build/outputs/apk/release/app-release.apk"; LOG="${{ runner.temp }}/clouddrop-smoke/logcat.txt"; mkdir -p "$(dirname "$LOG")"; echo "Smoke-test APK: $APK"; test -s "$APK"; adb wait-for-device; adb install -r "$APK"; adb shell pm grant app.clouddrop.android android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true; adb logcat -c; adb shell am force-stop app.clouddrop.android; adb shell am start -W -n app.clouddrop.android/.MainActivity; sleep 12; adb logcat -d -v time > "$LOG"; PID="$(adb shell pidof app.clouddrop.android | tr -d "\r" | xargs)"; if [ -z "$PID" ]; then echo "::error::CloudDrop main process exited after launch"; grep -n -A30 -B8 "FATAL EXCEPTION\\|AndroidRuntime" "$LOG" | tail -100 || true; exit 1; fi; echo "Android 16 startup smoke passed; process PID: $PID"'
+
+      - name: 上传 Android 16 启动日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clouddrop-android16-startup-logcat
+          path: ${{ runner.temp }}/clouddrop-smoke/logcat.txt
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # 仅在模拟器成功启动并保持进程存活后，才发布正式 APK。
       - name: 上传 1.0.7 正式签名 APK
         uses: actions/upload-artifact@v4
         with:
@@ -100,5 +139,3 @@ jobs:
           path: android/app/build/reports/tests/
           retention-days: 7
           if-no-files-found: ignore
-
-# Build trigger: no application source changes; run the signed main-branch build.
