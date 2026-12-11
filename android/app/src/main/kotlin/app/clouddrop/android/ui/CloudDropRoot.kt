@@ -27,9 +27,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -116,11 +115,13 @@ fun CloudDropRoot() {
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding(),
-                    // Short fade only: avoid animating two full page trees with offsets.
-                    enterTransition = { fadeIn(tween(durationMillis = 100)) },
-                    exitTransition = { fadeOut(tween(durationMillis = 80)) },
-                    popEnterTransition = { fadeIn(tween(durationMillis = 100)) },
-                    popExitTransition = { fadeOut(tween(durationMillis = 80)) },
+                    // Cross-fading two complete page trees forces extra compositing
+                    // while the live backdrop is sampled. Keep swaps immediate; the
+                    // dock still provides its own spring selection animation.
+                    enterTransition = { EnterTransition.None },
+                    exitTransition = { ExitTransition.None },
+                    popEnterTransition = { EnterTransition.None },
+                    popExitTransition = { ExitTransition.None },
                 ) {
                     composable("home") {
                         val homeVm: HomeViewModel = viewModel()
