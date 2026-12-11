@@ -127,8 +127,10 @@ jobs:
           disable-animations: true
           script: |
             set -euo pipefail
-            APK="android/app/build/outputs/apk/release/app-release.apk"
-            adb install -r "$APK"
+            APK_PATH="$GITHUB_WORKSPACE/android/app/build/outputs/apk/release/app-release.apk"
+            echo "Smoke-test APK: $APK_PATH"
+            test -s "$APK_PATH" || { echo "::error::Release APK missing or empty at $APK_PATH"; ls -la "$GITHUB_WORKSPACE/android/app/build/outputs/apk/release/" || true; exit 1; }
+            adb install -r "$APK_PATH"
             adb shell pm grant app.clouddrop.android android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
             adb logcat -c
             adb shell am force-stop app.clouddrop.android
