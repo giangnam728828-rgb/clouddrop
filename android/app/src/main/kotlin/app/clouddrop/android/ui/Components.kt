@@ -84,29 +84,51 @@ fun formatDate(ms: Long): String {
     return fmt.format(java.util.Date(ms))
 }
 
-/** Deep, readable background with restrained blue light pools behind translucent surfaces. */
+/**
+ * Neutral graphite page field with two restrained light pools.
+ * Cards stay mostly matte so real backdrop glass on floating controls has contrast.
+ */
 @Composable
 fun GlassPageBackground(content: @Composable () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val scheme = MaterialTheme.colorScheme
+    Box(modifier = Modifier.fillMaxSize().background(scheme.background)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(Color(0xFF080C15))
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x33417FCF), Color(0x12417FCF), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.04f, size.height * 0.12f),
-                    radius = size.maxDimension * 0.62f,
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        scheme.background,
+                        scheme.background.copy(alpha = 0.94f),
+                        scheme.background,
+                    ),
                 ),
-                radius = size.maxDimension * 0.62f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.04f, size.height * 0.12f),
             )
+            val first = androidx.compose.ui.geometry.Offset(size.width * 0.06f, size.height * 0.08f)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x224D65E8), Color(0x0D4D65E8), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.98f, size.height * 0.78f),
-                    radius = size.maxDimension * 0.58f,
+                    colors = listOf(
+                        scheme.primary.copy(alpha = 0.13f),
+                        scheme.primary.copy(alpha = 0.045f),
+                        Color.Transparent,
+                    ),
+                    center = first,
+                    radius = size.maxDimension * 0.56f,
                 ),
-                radius = size.maxDimension * 0.58f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.98f, size.height * 0.78f),
+                radius = size.maxDimension * 0.56f,
+                center = first,
+            )
+            val second = androidx.compose.ui.geometry.Offset(size.width * 0.96f, size.height * 0.74f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        scheme.tertiary.copy(alpha = 0.075f),
+                        scheme.tertiary.copy(alpha = 0.025f),
+                        Color.Transparent,
+                    ),
+                    center = second,
+                    radius = size.maxDimension * 0.50f,
+                ),
+                radius = size.maxDimension * 0.50f,
+                center = second,
             )
         }
         content()
@@ -119,22 +141,34 @@ fun SectionCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(23.dp)
+    val isDark = MaterialTheme.colorScheme.background.red < 0.5f
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f))
-            .shadow(10.dp, shape, clip = false)
+            .animateContentSize(spring(dampingRatio = 0.84f, stiffness = 460f))
+            .shadow(
+                elevation = 5.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = if (isDark) 0.18f else 0.06f),
+                spotColor = Color.Black.copy(alpha = if (isDark) 0.16f else 0.05f),
+            )
             .border(
-                width = 0.8.dp,
-                brush = Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.34f), Color(0xFF6EAFFF).copy(alpha = 0.16f), Color.White.copy(alpha = 0.08f)),
+                width = 0.7.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (isDark) 0.15f else 0.78f),
+                        Color.White.copy(alpha = if (isDark) 0.065f else 0.46f),
+                        Color.White.copy(alpha = if (isDark) 0.025f else 0.24f),
+                    ),
                 ),
                 shape = shape,
             ),
         shape = shape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+            // Main cards are matte graphite / porcelain, not fake glass.
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.96f else 0.91f),
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
@@ -162,8 +196,8 @@ private fun animatedPressModifier(
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = 520f),
+        targetValue = if (pressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 620f),
         label = "press-scale",
     )
     return modifier.graphicsLayer {
@@ -189,10 +223,10 @@ fun AnimatedButton(
         shape = shape,
         interactionSource = interaction,
         elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = 4.dp,
-            pressedElevation = 1.dp,
-            focusedElevation = 4.dp,
-            hoveredElevation = 5.dp,
+            defaultElevation = 2.dp,
+            pressedElevation = 0.dp,
+            focusedElevation = 2.dp,
+            hoveredElevation = 3.dp,
             disabledElevation = 0.dp,
         ),
         contentPadding = contentPadding,
