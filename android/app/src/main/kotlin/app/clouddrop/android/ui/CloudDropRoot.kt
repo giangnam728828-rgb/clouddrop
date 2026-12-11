@@ -40,7 +40,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import app.clouddrop.android.data.AppGraph
 import app.clouddrop.android.ui.files.FilesScreen
 import app.clouddrop.android.ui.files.FilesViewModel
 import app.clouddrop.android.ui.home.HomeScreen
@@ -69,6 +68,8 @@ fun CloudDropRoot() {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val backdrop = rememberLayerBackdrop()
+    // Upload selection callbacks are hosted at the activity root; keep this lightweight VM here.
+    val uploadVm: UploadViewModel = viewModel()
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) uploadVm.addDocuments(uris)
@@ -132,7 +133,6 @@ fun CloudDropRoot() {
                         )
                     }
                     composable("upload") {
-                        val uploadVm: UploadViewModel = viewModel()
                         LaunchedEffect(uploadVm) {
                             uploadVm.started.collect { count ->
                                 toast("已创建 $count 个上传任务")
