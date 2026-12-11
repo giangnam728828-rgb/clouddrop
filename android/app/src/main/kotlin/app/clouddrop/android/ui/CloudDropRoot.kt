@@ -70,12 +70,6 @@ fun CloudDropRoot() {
     val scope = rememberCoroutineScope()
     val backdrop = rememberLayerBackdrop()
 
-    val homeVm: HomeViewModel = viewModel()
-    val uploadVm: UploadViewModel = viewModel()
-    val filesVm: FilesViewModel = viewModel()
-    val tasksVm: TasksViewModel = viewModel()
-    val settingsVm: SettingsViewModel = viewModel()
-
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) uploadVm.addDocuments(uris)
     }
@@ -98,27 +92,6 @@ fun CloudDropRoot() {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
             toast("没有可打开该链接的应用")
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        uploadVm.started.collect { count ->
-            toast("已创建 $count 个上传任务")
-            nav.navigate("tasks") { launchSingleTop = true }
-            homeVm.refresh()
-            tasksVm.refresh()
-        }
-    }
-
-    // Upload completion creates the cloud file record asynchronously; refresh both
-    // visible summaries and the file list as soon as the engine reports its file ID.
-    LaunchedEffect(Unit) {
-        AppGraph.engine.changes.collect { taskId ->
-            val task = AppGraph.db.getTask(taskId)
-            if (task?.fileId != null) {
-                filesVm.refresh()
-                homeVm.refresh()
-            }
         }
     }
 
@@ -149,6 +122,7 @@ fun CloudDropRoot() {
                     popExitTransition = { fadeOut(tween(durationMillis = 80)) },
                 ) {
                     composable("home") {
+                        val homeVm: HomeViewModel = viewModel()
                         HomeScreen(
                             vm = homeVm,
                             onGoUpload = { nav.navigate("upload") { launchSingleTop = true } },
@@ -158,6 +132,13 @@ fun CloudDropRoot() {
                         )
                     }
                     composable("upload") {
+                        val uploadVm: UploadViewModel = viewModel()
+                        LaunchedEffect(uploadVm) {
+                            uploadVm.started.collect { count ->
+                                toast("已创建 $count 个上传任务")
+                                nav.navigate("tasks") { launchSingleTop = true }
+                            }
+                        }
                         UploadScreen(
                             vm = uploadVm,
                             onPickFiles = { filePicker.launch(arrayOf("*/*")) },
@@ -167,9 +148,11 @@ fun CloudDropRoot() {
                         )
                     }
                     composable("files") {
+                        val filesVm: FilesViewModel = viewModel()
                         FilesScreen(vm = filesVm, onCopy = { copyLink(it) }, onOpenUrl = { openUrl(it) })
                     }
                     composable("tasks") {
+                        val tasksVm: TasksViewModel = viewModel()
                         TasksScreen(
                             vm = tasksVm,
                             appContext = context,
@@ -178,6 +161,7 @@ fun CloudDropRoot() {
                         )
                     }
                     composable("settings") {
+                        val settingsVm: SettingsViewModel = viewModel()
                         SettingsScreen(vm = settingsVm)
                     }
                 }
