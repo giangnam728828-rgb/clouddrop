@@ -100,3 +100,5 @@ jobs:
           path: android/app/build/reports/tests/
           retention-days: 7
           if-no-files-found: ignore
+
+# Build trigger: no application source changes; run the signed main-branch build.
