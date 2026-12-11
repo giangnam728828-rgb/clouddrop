@@ -7,13 +7,14 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,7 +65,6 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
-import com.kyant.shapes.Capsule
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -72,9 +72,9 @@ import kotlin.math.roundToInt
 data class GlassNavItem(val route: String, val label: String, val icon: ImageVector)
 
 /**
- * Liquid Glass navigation with a low-cost idle state. The refracting tab capsule and
- * its icon sampling layer are created only after a long press begins dragging.
- * Pointer motion is consumed through a conflated channel and applied in draw layers.
+ * Liquid Glass navigation with a persistent rounded selection tile. The tile gains
+ * its refracting/expanding glass treatment as soon as a normal drag crosses touch slop;
+ * there is no long-press timeout. Pointer motion is applied through draw layers.
  */
 @Composable
 fun GlassBottomNavigation(
@@ -98,10 +98,10 @@ fun GlassBottomNavigation(
     val sliderPosition = remember(items.size) { Animatable(selectedIndex.toFloat()) }
     val dragUpdates = remember { Channel<Float>(capacity = Channel.CONFLATED) }
     var pointerDown by remember { mutableStateOf(false) }
-    // The refracting capsule is intentionally dormant until a long-press drag starts.
+    // A quick spring gives immediate tactile feedback once the finger starts moving.
     val pressProgress = animateFloatAsState(
         targetValue = if (pointerDown) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 680f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 920f),
         label = "liquid-dock-press",
     )
 
@@ -117,8 +117,10 @@ fun GlassBottomNavigation(
         )
     }
 
-    val dockShape = remember { Capsule() }
-    val tabShape = remember { Capsule() }
+    // Slightly squarer silhouettes make the dock and its selected tile feel more
+    // intentional while keeping the soft iOS-like corners.
+    val dockShape = remember { RoundedCornerShape(29.dp) }
+    val tabShape = remember { RoundedCornerShape(20.dp) }
     val tabsBackdrop = rememberLayerBackdrop()
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
 
@@ -176,8 +178,8 @@ fun GlassBottomNavigation(
             val slotWidth = (maxWidth - 8.dp) / items.size
             val slotWidthPx = with(density) { slotWidth.toPx() }
 
-            // Always-visible selected capsule: a calm, slightly tinted surface in idle
-            // state, matching the grey indicator in KernelSU without hiding selection.
+            // Always-visible rounded selection tile; the glass lens layers above it
+            // only while the user is dragging.
             Box(
                 modifier = Modifier
                     .width(slotWidth)
@@ -238,7 +240,7 @@ fun GlassBottomNavigation(
                     }
                 }
 
-                // The lens appears only after a long press and follows the finger.
+                // The lens appears as soon as a normal drag starts and follows the finger.
                 Box(
                     modifier = Modifier
                         .width(slotWidth)
@@ -293,7 +295,7 @@ fun GlassBottomNavigation(
                         var dragValue = latestSelectedIndex.toFloat()
                         var lastHapticIndex = latestSelectedIndex
 
-                        detectDragGesturesAfterLongPress(
+                        detectDragGestures(
                             onDragStart = { offset ->
                                 pointerDown = true
                                 fingerX = offset.x.coerceIn(0f, size.width.toFloat())
