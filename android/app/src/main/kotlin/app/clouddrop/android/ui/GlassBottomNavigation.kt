@@ -1,6 +1,6 @@
 // Adapted directly from KernelSU's FloatingBottomBar.kt.
 // Upstream: https://github.com/tiann/KernelSU/blob/main/manager/app/src/main/java/me/weishu/kernelsu/ui/component/FloatingBottomBar.kt
-// License: GPL-3.0. CloudDrop adaptation uses the existing Kyant Backdrop and Material 3 APIs.
+// License: GPL-3.0. Rendering pipeline: Miuix Backdrop + KernelSU's liquid lens/edge-light implementation.
 
 package app.clouddrop.android.ui
 
@@ -199,10 +199,9 @@ private fun RowScope.FloatingBottomBarItem(
 }
 
 /**
- * KernelSU FloatingBottomBar interaction and composition, adapted to CloudDrop's
- * existing Backdrop layer and Material 3 palette. The drag/press spring values,
- * rubber-band panel motion, source-layer sampling, lens sizes and press scale are
- * kept aligned with upstream.
+ * KernelSU FloatingBottomBar interaction and composition, adapted to CloudDrop routes
+ * and Material 3 colors. The renderer uses Miuix Backdrop and KernelSU's lens, edge
+ * stroke, device-tilt lighting, rubber-band motion and original press/drag springs.
  */
 @Composable
 fun GlassBottomNavigation(
