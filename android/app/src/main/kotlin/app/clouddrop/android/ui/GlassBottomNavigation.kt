@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +88,7 @@ fun GlassBottomNavigation(
     val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val currentOnSelect by rememberUpdatedState(onSelect)
 
     val position = remember(items.size) { Animatable(selectedIndex.toFloat()) }
     var pointerDown by remember { mutableStateOf(false) }
@@ -276,7 +278,7 @@ fun GlassBottomNavigation(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 4.dp)
-                    .pointerInput(items.size) {
+                    .pointerInput(items.size, selectedIndex) {
                         awaitEachGesture {
                             val down = awaitFirstDown(
                                 requireUnconsumed = false,
@@ -309,12 +311,14 @@ fun GlassBottomNavigation(
                                         dragging = false
                                         pointerDown = false
                                         dragStretch = 0f
-                                        onSelect(items[target].route)
+                                        currentOnSelect(items[target].route)
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        position.animateTo(
-                                            target.toFloat(),
-                                            spring(dampingRatio = 0.72f, stiffness = 420f),
-                                        )
+                                        if (target == selectedIndex) {
+                                            position.animateTo(
+                                                target.toFloat(),
+                                                spring(dampingRatio = 0.72f, stiffness = 420f),
+                                            )
+                                        }
                                     } else {
                                         pointerDown = false
                                     }
