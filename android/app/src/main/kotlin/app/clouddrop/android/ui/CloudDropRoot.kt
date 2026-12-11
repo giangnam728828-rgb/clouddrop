@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -14,9 +15,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -27,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -47,14 +44,12 @@ import app.clouddrop.android.ui.upload.UploadScreen
 import app.clouddrop.android.ui.upload.UploadViewModel
 import kotlinx.coroutines.launch
 
-private data class NavItem(val route: String, val label: String, val icon: ImageVector)
-
 private val NAV_ITEMS = listOf(
-    NavItem("home", "首页", Icons.Filled.Home),
-    NavItem("upload", "上传", Icons.Filled.Add),
-    NavItem("files", "文件", Icons.Filled.List),
-    NavItem("tasks", "任务", Icons.Filled.Refresh),
-    NavItem("settings", "设置", Icons.Filled.Settings),
+    GlassNavItem("home", "首页", Icons.Filled.Home),
+    GlassNavItem("upload", "上传", Icons.Filled.Add),
+    GlassNavItem("files", "文件", Icons.Filled.List),
+    GlassNavItem("tasks", "任务", Icons.Filled.Refresh),
+    GlassNavItem("settings", "设置", Icons.Filled.Settings),
 )
 
 @Composable
@@ -123,37 +118,32 @@ fun CloudDropRoot() {
         if (currentRoute == "files") filesVm.refresh()
     }
 
-    Scaffold(
+    GlassPageBackground {
+        Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar {
-                NAV_ITEMS.forEach { item ->
-                    NavigationBarItem(
-                        selected = currentRoute == item.route,
-                        onClick = {
-                            if (currentRoute != item.route) {
-                                nav.navigate(item.route) {
-                                    // Bottom tabs are top-level destinations. Avoid restoring
-                                    // stale saved UI state from a previously selected tab.
-                                    popUpTo(nav.graph.startDestinationId) {
-                                        saveState = false
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = false
-                                }
+            GlassBottomNavigation(
+                items = NAV_ITEMS,
+                selectedRoute = currentRoute,
+                onSelect = { route ->
+                    if (currentRoute != route) {
+                        nav.navigate(route) {
+                            popUpTo(nav.graph.startDestinationId) {
+                                saveState = false
                             }
-                        },
-                        icon = { Icon(item.icon, contentDescription = item.label) },
-                        label = { Text(item.label) },
-                    )
-                }
-            }
+                            launchSingleTop = true
+                            restoreState = false
+                        }
+                    }
+                },
+            )
         },
     ) { padding ->
         NavHost(
             navController = nav,
             startDestination = "home",
-            modifier = Modifier.padding(padding),
+            modifier = Modifier.fillMaxSize().padding(padding),
         ) {
             composable("home") {
                 HomeScreen(
@@ -186,6 +176,7 @@ fun CloudDropRoot() {
             composable("settings") {
                 SettingsScreen(vm = settingsVm)
             }
+        }
         }
     }
 }
