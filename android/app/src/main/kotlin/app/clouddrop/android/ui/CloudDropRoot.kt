@@ -106,6 +106,11 @@ fun CloudDropRoot() {
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: "home"
 
+    // 导航层统一监听当前目标；每次进入文件 tab 都主动拉取最新云端列表。
+    LaunchedEffect(currentRoute) {
+        if (currentRoute == "files") filesVm.refresh()
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
