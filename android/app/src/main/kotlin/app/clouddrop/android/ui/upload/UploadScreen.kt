@@ -401,6 +401,8 @@ fun UploadScreen(
     if (showCustomDialog) {
         AlertDialog(
             onDismissRequest = { showCustomDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+            tonalElevation = 16.dp,
             title = { Text("自定义保存期限") },
             text = {
                 Column {
