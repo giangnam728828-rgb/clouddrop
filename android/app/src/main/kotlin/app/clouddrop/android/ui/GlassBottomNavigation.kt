@@ -129,10 +129,13 @@ private fun rememberQuantizedGravityAngle(): State<Float> {
 
 @Composable
 private fun rememberGravityRotatedHighlight(
+    angle: State<Float>,
     base: EdgeStroke,
     extraDegrees: Float,
 ): State<EdgeStroke> {
-    val angle = rememberQuantizedGravityAngle()
+    // Both the dock rim and selected pill share one device sensor subscription.
+    // Their light directions differ only by a fixed angle, so a second listener
+    // would duplicate sensor callbacks without adding any visual information.
     return remember(angle, base, extraDegrees) {
         derivedStateOf {
             val rad = angle.value + (extraDegrees * PI / 180.0).toFloat()
@@ -219,7 +222,9 @@ fun GlassBottomNavigation(
     val accentColor = colors.primary
     val tabContentColor = colors.onSurface
     val surfaceContainer = colors.surfaceContainer
-    val isBlurEnabled = isRuntimeShaderSupported()
+    // RuntimeShader availability is a device capability and does not change while
+    // this navigation bar is composed. Cache the check instead of repeating it.
+    val isBlurEnabled = remember { isRuntimeShaderSupported() }
     val containerColor = if (isBlurEnabled) surfaceContainer.copy(alpha = 0.4f) else surfaceContainer
 
     val tabsBackdrop = rememberLayerBackdrop()
@@ -331,8 +336,19 @@ fun GlassBottomNavigation(
         }
     }
 
-    val baseHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = -45f)
-    val pillHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = 90f)
+    // One sensor stream drives both rim lights; avoid registering duplicate
+    // SENSOR_DELAY_GAME listeners for the same phone orientation.
+    val gravityAngle = rememberQuantizedGravityAngle()
+    val baseHighlight = rememberGravityRotatedHighlight(
+        gravityAngle,
+        iosIndicatorSpecular,
+        extraDegrees = -45f,
+    )
+    val pillHighlight = rememberGravityRotatedHighlight(
+        gravityAngle,
+        iosIndicatorSpecular,
+        extraDegrees = 90f,
+    )
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
     val tabContent: @Composable RowScope.((Int) -> Unit) -> Unit = { activate ->
         items.forEachIndexed { index, item ->
