@@ -6,9 +6,15 @@ import android.net.Network
 import app.clouddrop.android.upload.UploadEngine
 import app.clouddrop.android.upload.UploadScheduler
 import app.clouddrop.android.upload.UploadService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** 极简依赖容器：应用里没有 DI 框架，靠这一个单例把依赖串起来 */
 object AppGraph {
+
+    private val networkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     lateinit var settings: AppSettings
         private set
@@ -21,8 +27,10 @@ object AppGraph {
     lateinit var engine: UploadEngine
         private set
 
+    @Volatile
     private var initialized = false
 
+    @Synchronized
     fun init(context: Context) {
         if (initialized) return
         val app = context.applicationContext
@@ -31,9 +39,14 @@ object AppGraph {
         db = UploadDb(app)
         api = ApiClient(settings, secureStore)
         engine = UploadEngine(app, db, api, settings)
-        UploadScheduler.ensurePeriodic(app)
-        registerNetworkCallback(app)
         initialized = true
+
+        // WorkManager can touch its internal database during enqueue. It is not
+        // required to render the first frame, so keep startup orchestration off main.
+        networkScope.launch {
+            runCatching { UploadScheduler.ensurePeriodic(app) }
+            runCatching { registerNetworkCallback(app) }
+        }
     }
 
     val loggedIn: Boolean get() = !secureStore.loadToken().isNullOrBlank()
@@ -44,9 +57,12 @@ object AppGraph {
             cm.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
-                        // 网络恢复：只续传"因断网暂停"的任务，用户手动暂停的不动
-                        val resumed = engine.resumeNetworkPaused()
-                        if (resumed > 0) UploadService.start(context)
+                        // Connectivity callbacks can arrive on the main thread. Resume
+                        // checks touch SQLite, so keep all of that work off the UI thread.
+                        networkScope.launch {
+                            val resumed = engine.resumeNetworkPaused()
+                            if (resumed > 0) UploadService.start(context)
+                        }
                     }
                 },
             )

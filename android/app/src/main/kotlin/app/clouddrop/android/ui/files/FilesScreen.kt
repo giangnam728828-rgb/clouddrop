@@ -5,11 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import app.clouddrop.android.ui.AnimatedTextButton as TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +43,7 @@ import androidx.lifecycle.viewModelScope
 import app.clouddrop.android.data.AppGraph
 import app.clouddrop.android.data.RemoteFile
 import app.clouddrop.android.ui.MetaRow
+import app.clouddrop.android.ui.PageHeading
 import app.clouddrop.android.ui.SectionCard
 import app.clouddrop.android.ui.StatusChip
 import app.clouddrop.android.ui.Tone
@@ -49,6 +53,11 @@ import app.clouddrop.android.ui.formatRemaining
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -86,10 +95,15 @@ class FilesViewModel : ViewModel() {
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
+    private var loadJob: Job? = null
 
     fun setQuery(q: String) {
         _state.update { it.copy(query = q) }
-        refresh()
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            delay(320)
+            loadFiles()
+        }
     }
 
     fun setGroup(g: FileGroup) {
@@ -98,7 +112,11 @@ class FilesViewModel : ViewModel() {
 
     fun setSort(s: FileSort) {
         _state.update { it.copy(sort = s) }
-        refresh()
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            delay(80)
+            loadFiles()
+        }
     }
 
     fun toggleSelectionMode() {
@@ -115,26 +133,45 @@ class FilesViewModel : ViewModel() {
     fun clearMessage() = _state.update { it.copy(message = null, error = null) }
 
     private suspend fun loadFiles() {
+        // Keep the previous list visible while refreshing; avoid a blank-screen
+        // flash and let users continue browsing cached results.
         _state.update { it.copy(loading = true, error = null) }
+        val request = _state.value
         try {
             AppGraph.api.refreshBaseUrl()
-            val st = _state.value
-            val page = AppGraph.api.files(query = st.query, sort = st.sort.sort, order = st.sort.order, limit = 200)
-            val taskShares = AppGraph.db.allTasks()
-                .mapNotNull { t -> t.fileId?.let { id -> if (t.shareUrl != null) id to t.shareUrl else null } }
-                .toMap()
+            val page = AppGraph.api.files(
+                query = request.query,
+                sort = request.sort.sort,
+                order = request.sort.order,
+                limit = 200,
+            )
+            val taskShares = withContext(Dispatchers.IO) {
+                AppGraph.db.allTasks()
+                    .mapNotNull { t -> t.fileId?.let { id -> if (t.shareUrl != null) id to t.shareUrl else null } }
+                    .toMap()
+            }
             val localShares = page.items.mapNotNull { file ->
                 val url = file.collectionId?.let { AppGraph.settings.getShareUrl(it) } ?: taskShares[file.id]
                 if (url != null) file.id to url else null
             }.toMap()
-            _state.update { it.copy(loading = false, files = page.items, shareUrls = localShares) }
+            _state.update { current ->
+                // A slow earlier request must never overwrite a newer search/sort.
+                if (current.query != request.query || current.sort != request.sort) {
+                    current.copy(loading = false)
+                } else {
+                    current.copy(loading = false, files = page.items, shareUrls = localShares)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _state.update { it.copy(loading = false, error = e.message ?: "加载文件失败") }
         }
     }
 
     fun refresh() {
-        viewModelScope.launch { loadFiles() }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch { loadFiles() }
     }
 
     fun visibleFiles(): List<RemoteFile> {
@@ -214,8 +251,10 @@ class FilesViewModel : ViewModel() {
                 val collectionId = share.collectionId
                     ?: throw IllegalStateException("服务器没有返回分享集合 ID")
                 AppGraph.settings.saveShareUrl(collectionId, url)
-                AppGraph.db.updateShareForCollection(collectionId, url, share.token)
-                AppGraph.db.updateShareForFile(fileId, collectionId, url, share.token)
+                withContext(Dispatchers.IO) {
+                    AppGraph.db.updateShareForCollection(collectionId, url, share.token)
+                    AppGraph.db.updateShareForFile(fileId, collectionId, url, share.token)
+                }
                 _state.update { current ->
                     val memberFiles = current.files.map { item ->
                         if (item.id == fileId || (file.collectionId != null && item.collectionId == file.collectionId)) {
@@ -259,7 +298,9 @@ class FilesViewModel : ViewModel() {
             try {
                 AppGraph.api.revokeShare(collectionId)
                 AppGraph.settings.removeShareUrl(collectionId)
-                AppGraph.db.updateShareForCollection(collectionId, null, null)
+                withContext(Dispatchers.IO) {
+                    AppGraph.db.updateShareForCollection(collectionId, null, null)
+                }
                 _state.update { current ->
                     val memberIds = current.files.filter { it.collectionId == collectionId }.map { it.id }
                     current.copy(
@@ -282,37 +323,67 @@ fun FilesScreen(
     onOpenUrl: (String) -> Unit,
 ) {
     val state by vm.state.collectAsState()
+    // Do not fetch the 200-item cloud file page at app startup. Load only when
+    // the user actually opens the library; re-entry also refreshes stale state.
+    LaunchedEffect(vm) { vm.refresh() }
     var sortMenu by remember { mutableStateOf(false) }
     var expiryTarget by remember { mutableStateOf<RemoteFile?>(null) }
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("文件管理", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box {
-                    TextButton(onClick = { sortMenu = true }) { Text(state.sort.label, maxLines = 1) }
-                    DropdownMenu(
-                        expanded = sortMenu,
-                        onDismissRequest = { sortMenu = false },
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                        tonalElevation = 10.dp,
-                        shadowElevation = 18.dp,
-                        border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f)),
-                    ) {
-                        FileSort.entries.forEach { s ->
-                            DropdownMenuItem(text = { Text(s.label) }, onClick = {
+    // Reuse the filtered list during loading/progress/selection state updates.
+    val visibleFiles = remember(state.files, state.group) { vm.visibleFiles() }
+    val scheme = MaterialTheme.colorScheme
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PageHeading(
+                title = "文件库",
+                subtitle = "管理云端文件与分享链接",
+                eyebrow = "YOUR LIBRARY",
+                modifier = Modifier.weight(1f),
+            )
+            Box {
+                TextButton(onClick = { sortMenu = true }) { Text("排序") }
+                DropdownMenu(
+                    expanded = sortMenu,
+                    onDismissRequest = { sortMenu = false },
+                    shape = RoundedCornerShape(19.dp),
+                    containerColor = scheme.surface,
+                    tonalElevation = 3.dp,
+                    shadowElevation = 14.dp,
+                    border = BorderStroke(0.8.dp, scheme.outlineVariant),
+                ) {
+                    FileSort.entries.forEach { s ->
+                        DropdownMenuItem(
+                            text = { Text(s.label) },
+                            onClick = {
                                 vm.setSort(s)
                                 sortMenu = false
-                            })
-                        }
+                            },
+                        )
                     }
                 }
-                TextButton(onClick = { vm.toggleSelectionMode() }) {
-                    Text(if (state.selectionMode) "退出多选" else "多选", maxLines = 1)
-                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "${visibleFiles.size} 个文件",
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.onSurfaceVariant,
+            )
+            TextButton(onClick = { vm.toggleSelectionMode() }) {
+                Text(if (state.selectionMode) "完成选择" else "批量管理")
             }
         }
 
@@ -321,46 +392,92 @@ fun FilesScreen(
             onValueChange = vm::setQuery,
             label = { Text("搜索文件名") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            shape = RoundedCornerShape(17.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
         ) {
-            FileGroup.entries.forEach { g ->
-                FilterChip(selected = state.group == g, onClick = { vm.setGroup(g) }, label = { Text(g.label, maxLines = 1) })
+            FileGroup.entries.forEach { group ->
+                FilterChip(
+                    selected = state.group == group,
+                    onClick = { vm.setGroup(group) },
+                    label = { Text(group.label, maxLines = 1) },
+                )
             }
         }
 
         if (state.selectionMode) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("已选 ${state.selection.size} 个")
-                Button(onClick = { vm.deleteSelected() }, enabled = state.selection.isNotEmpty()) { Text("删除所选") }
+            SectionCard {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("已选择 ${state.selection.size} 个", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "可一次性删除选中的云端文件",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    Button(
+                        onClick = { vm.deleteSelected() },
+                        enabled = state.selection.isNotEmpty(),
+                    ) { Text("删除所选") }
+                }
             }
         }
 
-        state.error?.let {
-            SectionCard { Text(it, color = MaterialTheme.colorScheme.error) }
-        }
-        state.message?.let {
+        state.error?.let { error ->
             SectionCard {
-                Text(it, color = MaterialTheme.colorScheme.primary)
+                Text(error, color = scheme.error)
+            }
+        }
+        state.message?.let { message ->
+            SectionCard {
+                Text(message, color = scheme.primary)
                 TextButton(onClick = { vm.clearMessage() }) { Text("知道了") }
             }
         }
 
-        if (state.loading) {
-            Text("加载中…", modifier = Modifier.padding(16.dp))
-        } else if (vm.visibleFiles().isEmpty()) {
-            SectionCard {
-                Text("没有文件", fontWeight = FontWeight.Medium)
-                Text("上传成功后文件会出现在这里", style = MaterialTheme.typography.bodySmall)
+        when {
+            state.loading && visibleFiles.isEmpty() -> {
+                SectionCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.padding(end = 12.dp).size(20.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Text("正在同步云端文件…", color = scheme.onSurfaceVariant)
+                    }
+                }
+            }
+            !state.loading && visibleFiles.isEmpty() -> {
+                SectionCard {
+                    Text(
+                        if (state.query.isNotBlank()) "没有找到匹配的文件" else "这里还空着",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        if (state.query.isNotBlank()) "试试其他文件名或切换分类。" else "上传完成后，文件会自动出现在这里。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(vm.visibleFiles(), key = { it.id }) { file ->
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(visibleFiles, key = { it.id }) { file ->
                 FileCard(
                     file = file,
                     shareUrl = state.shareUrls[file.id].takeUnless { file.collectionRevoked },
@@ -384,12 +501,16 @@ fun FilesScreen(
     expiryTarget?.let { file ->
         AlertDialog(
             onDismissRequest = { expiryTarget = null },
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-            tonalElevation = 16.dp,
+            containerColor = scheme.surface,
+            shape = RoundedCornerShape(25.dp),
+            tonalElevation = 4.dp,
             title = { Text("修改保存期限") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("当前：${formatRemaining(file.remainingMs, file.permanent)}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "当前：${formatRemaining(file.remainingMs, file.permanent)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     listOf(1 to "1 天", 7 to "7 天", 30 to "30 天", 90 to "90 天").forEach { (days, label) ->
                         TextButton(onClick = {
                             vm.setExpiry(file, days)
@@ -402,7 +523,9 @@ fun FilesScreen(
                     }) { Text("改为永久保存") }
                 }
             },
-            confirmButton = { TextButton(onClick = { expiryTarget = null }) { Text("关闭") } },
+            confirmButton = {
+                TextButton(onClick = { expiryTarget = null }) { Text("关闭") }
+            },
         )
     }
 }
@@ -470,10 +593,11 @@ private fun FileCard(
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                    tonalElevation = 10.dp,
-                    shadowElevation = 18.dp,
-                    border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f)),
+                    shape = RoundedCornerShape(19.dp),
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    tonalElevation = 3.dp,
+                    shadowElevation = 14.dp,
+                    border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)),
                 ) {
                     if (shareUrl != null) {
                         DropdownMenuItem(

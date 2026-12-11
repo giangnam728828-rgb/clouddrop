@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import app.clouddrop.android.ui.AnimatedOutlinedButton as OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import app.clouddrop.android.ui.AnimatedTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -38,8 +41,12 @@ import app.clouddrop.android.upload.PartPlan
 import app.clouddrop.android.upload.UploadScheduler
 import app.clouddrop.android.upload.UploadService
 import app.clouddrop.android.ui.SectionCard
+import app.clouddrop.android.ui.PageHeading
 import app.clouddrop.android.ui.formatBytes
+import app.clouddrop.android.ui.formatDate
 import app.clouddrop.android.ui.formatRemaining
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -87,19 +94,23 @@ class UploadViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addDocuments(uris: List<Uri>) {
         val ctx = getApplication<Application>()
-        val resolver = ctx.contentResolver
-        var skipped = 0
-        val added = ArrayList<Picked>()
-        for (uri in uris) {
-            try {
-                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: SecurityException) {
-                // 某些 provider 不支持持久授权，仍可用当前会话权限上传
+        viewModelScope.launch(Dispatchers.IO) {
+            val resolver = ctx.contentResolver
+            var skipped = 0
+            val added = ArrayList<Picked>(uris.size)
+            for (uri in uris) {
+                try {
+                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: SecurityException) {
+                    // 某些 provider 不支持持久授权，仍可用当前会话权限上传
+                }
+                val picked = queryMeta(uri)
+                if (picked == null) skipped++ else added.add(picked)
             }
-            val picked = queryMeta(uri)
-            if (picked == null) skipped++ else added.add(picked)
+            _state.update {
+                it.copy(items = it.items + added, skipped = it.skipped + skipped, error = null)
+            }
         }
-        _state.update { it.copy(items = it.items + added, skipped = it.skipped + skipped, error = null) }
     }
 
     fun addTree(treeUri: Uri) {
@@ -108,7 +119,7 @@ class UploadViewModel(app: Application) : AndroidViewModel(app) {
             ctx.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: SecurityException) {
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             _state.update { it.copy(busy = true, error = null) }
             val root = DocumentFile.fromTreeUri(ctx, treeUri)
             if (root == null || !root.isDirectory) {
@@ -183,32 +194,34 @@ class UploadViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
 
-                val now = System.currentTimeMillis()
-                for (item in st.items) {
-                    val plan = PartPlan.compute(item.size)
-                    val taskId = UUID.randomUUID().toString()
-                    AppGraph.db.insertTask(
-                        UploadTask(
-                            id = taskId,
-                            uri = item.uri,
-                            displayName = item.name,
-                            sizeBytes = item.size,
-                            mimeType = item.mime,
-                            sessionId = null,
-                            fileId = null,
-                            partSize = plan.partSize,
-                            totalParts = plan.totalParts,
-                            status = UploadTask.STATUS_QUEUED,
-                            bytesUploaded = 0,
-                            expiresAt = expiresAt,
-                            collectionId = collectionId,
-                            shareToken = shareToken,
-                            shareUrl = shareUrl,
-                            error = null,
-                            createdAt = now,
-                            updatedAt = now,
-                        ),
-                    )
+                withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    for (item in st.items) {
+                        val plan = PartPlan.compute(item.size)
+                        val taskId = UUID.randomUUID().toString()
+                        AppGraph.db.insertTask(
+                            UploadTask(
+                                id = taskId,
+                                uri = item.uri,
+                                displayName = item.name,
+                                sizeBytes = item.size,
+                                mimeType = item.mime,
+                                sessionId = null,
+                                fileId = null,
+                                partSize = plan.partSize,
+                                totalParts = plan.totalParts,
+                                status = UploadTask.STATUS_QUEUED,
+                                bytesUploaded = 0,
+                                expiresAt = expiresAt,
+                                collectionId = collectionId,
+                                shareToken = shareToken,
+                                shareUrl = shareUrl,
+                                error = null,
+                                createdAt = now,
+                                updatedAt = now,
+                            ),
+                        )
+                    }
                 }
 
                 UploadScheduler.kickNow(getApplication())
@@ -265,135 +278,203 @@ fun UploadScreen(
     onPickFiles: () -> Unit,
     onPickFolder: () -> Unit,
     onGoTasks: () -> Unit,
+    onBack: () -> Unit = {},
 ) {
     val state by vm.state.collectAsState()
     var showCustomDialog by remember { mutableStateOf(false) }
     var customInput by remember { mutableStateOf(state.customDays.toString()) }
+    val scheme = MaterialTheme.colorScheme
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .padding(bottom = 30.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("新建上传", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        TextButton(onClick = onBack) { Text("← 返回") }
+        PageHeading(
+            title = "新建上传",
+            subtitle = "选择内容，设置保存期限，然后开始传输。",
+            eyebrow = "NEW TRANSFER",
+        )
 
-        SectionCard(title = "选择内容") {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = onPickFiles, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                    Text("选择文件")
-                }
-                OutlinedButton(onClick = onPickFolder, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                    Text("选择文件夹")
-                }
-            }
-            Text(
-                "可一次选多个文件；文件夹会展开其中的文件（最多 500 个）。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (state.skipped > 0) {
+        SectionCard {
+            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                Text("添加文件", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "有 ${state.skipped} 个文件无法读取大小，已跳过（可能是云盘占位文件）。",
+                    "支持单个文件、多个文件或整个文件夹。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = scheme.onSurfaceVariant,
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = onPickFiles,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(15.dp),
+                    ) { Text("选择文件") }
+                    OutlinedButton(
+                        onClick = onPickFolder,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(15.dp),
+                    ) { Text("选择文件夹") }
+                }
+                if (state.skipped > 0) {
+                    Text(
+                        "已跳过 ${state.skipped} 个无法读取大小的文件。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.error,
+                    )
+                }
             }
         }
 
         if (state.items.isNotEmpty()) {
-            SectionCard(title = "已选 ${state.items.size} 个文件") {
-                val total = state.items.sumOf { it.size }
-                Text(
-                    "合计 ${formatBytes(total)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                state.items.take(30).forEachIndexed { index, item ->
+            SectionCard {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("已选择内容", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${state.items.size} 个文件 · ${formatBytes(state.items.sumOf { it.size })}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { vm.clear() }) { Text("清空") }
+                }
+                state.items.take(40).forEachIndexed { index, item ->
+                    if (index > 0) {
+                        androidx.compose.material3.HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.7f))
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                        Surface(
+                            color = scheme.surfaceVariant,
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text(
+                                item.name.substringAfterLast('.', "FILE").take(4).uppercase(),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                item.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
                             Text(
                                 formatBytes(item.size),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = scheme.onSurfaceVariant,
                             )
                         }
                         TextButton(onClick = { vm.removeAt(index) }) { Text("移除") }
                     }
                 }
-                if (state.items.size > 30) {
-                    Text("…还有 ${state.items.size - 30} 个文件", style = MaterialTheme.typography.bodySmall)
+                if (state.items.size > 40) {
+                    Text(
+                        "还有 ${state.items.size - 40} 个文件未展开显示。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
                 }
-                TextButton(onClick = { vm.clear() }) { Text("清空全部") }
             }
 
             if (state.items.size > 1) {
-                SectionCard(title = "分享集合名称") {
+                SectionCard(title = "分享集合") {
                     OutlinedTextField(
                         value = state.groupName,
                         onValueChange = vm::setGroupName,
                         label = { Text("集合名称（可选）") },
                         singleLine = true,
+                        shape = RoundedCornerShape(15.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        "多个文件会挂在同一条分享链接下，接收者可单独下载，也能一键打包 ZIP64。",
+                        "多个文件会使用同一条分享链接，接收者可单独下载，也可打包下载。",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = scheme.onSurfaceVariant,
                     )
                 }
             }
         }
 
         SectionCard(title = "保存期限") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "上传完成后，文件将在所选期限到期。",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
                 ExpiryChoice.entries.take(3).forEach { choice ->
                     FilterChip(
                         selected = state.expiry == choice,
                         onClick = { vm.setExpiry(choice) },
-                        label = { Text(choice.label) },
+                        modifier = Modifier.weight(1f),
+                        label = { Text(choice.label, maxLines = 1) },
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
                 ExpiryChoice.entries.drop(3).forEach { choice ->
                     FilterChip(
                         selected = state.expiry == choice,
                         onClick = {
-                            if (choice == ExpiryChoice.Custom) showCustomDialog = true else vm.setExpiry(choice)
+                            if (choice == ExpiryChoice.Custom) {
+                                customInput = state.customDays.toString()
+                                showCustomDialog = true
+                            } else {
+                                vm.setExpiry(choice)
+                            }
                         },
-                        label = { Text(choice.label) },
+                        modifier = Modifier.weight(1f),
+                        label = { Text(choice.label, maxLines = 1) },
                     )
                 }
             }
             val preview = vm.expiryMillis()
-            Text(
-                if (preview == null) "文件永久保存，只有管理员手动删除才会消失" else "到期时间：${app.clouddrop.android.ui.formatDate(preview)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Surface(
+                color = scheme.surfaceVariant.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text(
+                    if (preview == null) "永久保存 · 仅管理员手动删除后消失"
+                    else "预计到期：${formatDate(preview)}",
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
         }
 
-        if (state.error != null) {
+        state.error?.let { error ->
             SectionCard {
-                Text(state.error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                Text(error, color = scheme.error, style = MaterialTheme.typography.bodyMedium)
             }
         }
 
         Button(
             onClick = { vm.start() },
             enabled = !state.busy && state.items.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(17.dp),
         ) {
             Text(if (state.busy) "正在创建任务…" else "开始上传（${state.items.size} 个）")
         }
-        OutlinedButton(onClick = onGoTasks, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+        OutlinedButton(
+            onClick = onGoTasks,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(15.dp),
+        ) {
             Text("查看上传进度")
         }
     }
@@ -401,29 +482,33 @@ fun UploadScreen(
     if (showCustomDialog) {
         AlertDialog(
             onDismissRequest = { showCustomDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-            tonalElevation = 16.dp,
+            containerColor = scheme.surface,
+            shape = RoundedCornerShape(25.dp),
+            tonalElevation = 4.dp,
             title = { Text("自定义保存期限") },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = customInput,
-                        onValueChange = { customInput = it.filter { ch -> ch.isDigit() }.take(4) },
+                        onValueChange = { customInput = it.filter(Char::isDigit).take(4) },
                         label = { Text("天数（1-3650）") },
                         singleLine = true,
+                        shape = RoundedCornerShape(15.dp),
                     )
-                    Text("永久保存请选「永久」。", style = MaterialTheme.typography.bodySmall)
+                    Text("永久保存请直接选择「永久」。", style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val days = customInput.toIntOrNull() ?: 15
+                    val days = (customInput.toIntOrNull() ?: 15).coerceIn(1, 3650)
                     vm.setCustomDays(days)
                     vm.setExpiry(ExpiryChoice.Custom)
                     showCustomDialog = false
                 }) { Text("确定") }
             },
-            dismissButton = { TextButton(onClick = { showCustomDialog = false }) { Text("取消") } },
+            dismissButton = {
+                TextButton(onClick = { showCustomDialog = false }) { Text("取消") }
+            },
         )
     }
 }

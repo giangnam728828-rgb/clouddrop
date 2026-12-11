@@ -1,6 +1,5 @@
 package app.clouddrop.android.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -32,18 +31,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Offset
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -78,37 +78,65 @@ fun formatRemaining(remainingMs: Long?, permanent: Boolean): String {
     }
 }
 
-fun formatDate(ms: Long): String {
-    if (ms <= 0) return "—"
-    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
-    return fmt.format(java.util.Date(ms))
+private val dateFormatter = ThreadLocal.withInitial {
+    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
 }
 
-/** Deep, readable background with restrained blue light pools behind translucent surfaces. */
+fun formatDate(ms: Long): String {
+    if (ms <= 0) return "—"
+    return dateFormatter.get().format(java.util.Date(ms))
+}
+
+/**
+ * Quiet page canvas. Floating controls own the liquid-glass material;
+ * content remains an opaque, readable layer below it.
+ */
 @Composable
 fun GlassPageBackground(content: @Composable () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(Color(0xFF080C15))
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x33417FCF), Color(0x12417FCF), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.04f, size.height * 0.12f),
-                    radius = size.maxDimension * 0.62f,
-                ),
-                radius = size.maxDimension * 0.62f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.04f, size.height * 0.12f),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x224D65E8), Color(0x0D4D65E8), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(size.width * 0.98f, size.height * 0.78f),
-                    radius = size.maxDimension * 0.58f,
-                ),
-                radius = size.maxDimension * 0.58f,
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.98f, size.height * 0.78f),
-            )
-        }
+    val scheme = MaterialTheme.colorScheme
+    val backgroundBrush = remember(scheme.background, scheme.surfaceVariant) {
+        Brush.verticalGradient(
+            listOf(
+                scheme.background,
+                scheme.background.copy(alpha = 0.97f),
+                scheme.surfaceVariant.copy(alpha = 0.42f),
+            ),
+        )
+    }
+    val glowColors = remember(scheme.tertiary) {
+        listOf(
+            scheme.tertiary.copy(alpha = 0.095f),
+            scheme.tertiary.copy(alpha = 0.025f),
+            Color.Transparent,
+        )
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(backgroundBrush),
+    ) {
+        // Cache the radial brush for the current size/theme. The old Canvas allocated
+        // a new colors list and Brush on every redraw, including every scroll frame.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val glow = Offset(size.width * 0.88f, size.height * 0.08f)
+                    val radius = size.maxDimension * 0.56f
+                    val glowBrush = Brush.radialGradient(
+                        colors = glowColors,
+                        center = glow,
+                        radius = radius,
+                    )
+                    onDrawBehind {
+                        drawCircle(
+                            brush = glowBrush,
+                            radius = radius,
+                            center = glow,
+                        )
+                    }
+                },
+        )
         content()
     }
 }
@@ -119,39 +147,41 @@ fun SectionCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val scheme = MaterialTheme.colorScheme
+    val shape = remember { RoundedCornerShape(21.dp) }
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f))
-            .shadow(10.dp, shape, clip = false)
+            .shadow(
+                elevation = 2.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.045f),
+                spotColor = Color.Black.copy(alpha = 0.055f),
+            )
             .border(
                 width = 0.8.dp,
-                brush = Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.34f), Color(0xFF6EAFFF).copy(alpha = 0.16f), Color.White.copy(alpha = 0.08f)),
-                ),
+                color = scheme.outlineVariant.copy(alpha = 0.72f),
                 shape = shape,
             ),
         shape = shape,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-        ),
+        colors = CardDefaults.cardColors(containerColor = scheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (title != null) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            content()
-        }
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 17.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp),
+            content = {
+                if (title != null) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                    )
+                }
+                content()
+            },
+        )
     }
 }
 
@@ -162,8 +192,8 @@ private fun animatedPressModifier(
 ): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = 520f),
+        targetValue = if (pressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 620f),
         label = "press-scale",
     )
     return modifier.graphicsLayer {
@@ -189,10 +219,10 @@ fun AnimatedButton(
         shape = shape,
         interactionSource = interaction,
         elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = 4.dp,
-            pressedElevation = 1.dp,
-            focusedElevation = 4.dp,
-            hoveredElevation = 5.dp,
+            defaultElevation = 2.dp,
+            pressedElevation = 0.dp,
+            focusedElevation = 2.dp,
+            hoveredElevation = 3.dp,
             disabledElevation = 0.dp,
         ),
         contentPadding = contentPadding,
@@ -259,16 +289,19 @@ fun AnimatedFilterChip(
 fun StatusChip(text: String, tone: Tone = Tone.Neutral) {
     val scheme = MaterialTheme.colorScheme
     val (bg, fg) = when (tone) {
-        Tone.Good -> Color(0xFF113E3D).copy(alpha = 0.9f) to Color(0xFF8BE4D8)
-        Tone.Warn -> Color(0xFF47361C).copy(alpha = 0.9f) to Color(0xFFFFD28A)
-        Tone.Bad -> Color(0xFF4B202B).copy(alpha = 0.9f) to Color(0xFFFFB8C0)
-        Tone.Neutral -> scheme.surfaceVariant.copy(alpha = 0.9f) to scheme.onSurfaceVariant
+        Tone.Good -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+        Tone.Warn -> scheme.secondaryContainer to scheme.onSecondaryContainer
+        Tone.Bad -> scheme.errorContainer to scheme.onErrorContainer
+        Tone.Neutral -> scheme.surfaceVariant to scheme.onSurfaceVariant
     }
     Surface(
         color = bg,
         contentColor = fg,
         shape = RoundedCornerShape(999.dp),
-        border = androidx.compose.foundation.BorderStroke(0.7.dp, Color.White.copy(alpha = 0.13f)),
+        border = androidx.compose.foundation.BorderStroke(
+            0.7.dp,
+            scheme.outlineVariant.copy(alpha = 0.8f),
+        ),
     ) {
         Text(
             text = text,
@@ -305,3 +338,66 @@ fun MetaRow(label: String, value: String) {
 
 @Composable
 fun VSpace(dp: Int) = Spacer(modifier = Modifier.height(dp.dp))
+
+
+@Composable
+fun PageHeading(
+    title: String,
+    subtitle: String? = null,
+    eyebrow: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (!eyebrow.isNullOrBlank()) {
+            Text(
+                eyebrow.uppercase(Locale.ROOT),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+fun MetricTile(
+    label: String,
+    value: String,
+    detail: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        color = scheme.surface,
+        shape = RoundedCornerShape(18.dp),
+        border = androidx.compose.foundation.BorderStroke(0.8.dp, scheme.outlineVariant.copy(alpha = 0.78f)),
+        shadowElevation = 1.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleLarge, color = scheme.onSurface, fontWeight = FontWeight.Bold)
+            if (!detail.isNullOrBlank()) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+}

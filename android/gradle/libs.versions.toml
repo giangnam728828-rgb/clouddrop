@@ -1,16 +1,17 @@
 [versions]
-agp = "8.9.2"
-kotlin = "2.0.21"
-composeBom = "2024.09.00"
-coreKtx = "1.13.1"
-lifecycle = "2.8.4"
-activityCompose = "1.9.2"
+agp = "9.5.3"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
+coreKtx = "1.17.0"
+lifecycle = "2.11.1"
+activityCompose = "1.13.0"
 navigation = "2.8.0"
 okhttp = "4.12.0"
-coroutines = "1.10.2"
+coroutines = "1.11.0"
 work = "2.9.0"
 documentfile = "1.0.1"
 junit = "4.13.2"
+miuix = "0.9.5-rc06"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -30,6 +31,8 @@ okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 androidx-documentfile = { module = "androidx.documentfile:documentfile", version.ref = "documentfile" }
+miuix-blur = { module = "top.yukonga.miuix.kmp:miuix-blur-android", version.ref = "miuix" }
+miuix-material = { module = "top.yukonga.miuix.kmp:miuix-material-android", version.ref = "miuix" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 

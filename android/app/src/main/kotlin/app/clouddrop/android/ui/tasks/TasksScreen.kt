@@ -2,6 +2,7 @@ package app.clouddrop.android.ui.tasks
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,9 +27,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.clouddrop.android.data.AppGraph
-import app.clouddrop.android.data.TaskProgress
 import app.clouddrop.android.data.UploadTask
 import app.clouddrop.android.ui.MetaRow
+import app.clouddrop.android.ui.MetricTile
+import app.clouddrop.android.ui.PageHeading
 import app.clouddrop.android.ui.SectionCard
 import app.clouddrop.android.ui.StatusChip
 import app.clouddrop.android.ui.Tone
@@ -37,6 +39,10 @@ import app.clouddrop.android.ui.formatDate
 import app.clouddrop.android.ui.formatRemaining
 import app.clouddrop.android.upload.UploadService
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,72 +53,69 @@ class TasksViewModel(app: android.app.Application) : androidx.lifecycle.AndroidV
 
     data class State(
         val tasks: List<UploadTask> = emptyList(),
-        val progress: Map<String, TaskProgress> = emptyMap(),
     )
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
+    private var refreshJob: Job? = null
 
-    init {
-        viewModelScope.launch {
-            AppGraph.engine.progress.collect { map ->
-                _state.update { it.copy(progress = map) }
-            }
-        }
-        viewModelScope.launch {
-            AppGraph.engine.changes.collect { refresh() }
-        }
-        refresh()
-        viewModelScope.launch {
-            // 进度条与速度需要持续刷新
-            while (true) {
-                delay(800)
-                if (_state.value.progress.isNotEmpty()) refresh()
-            }
-        }
-    }
-
+    // SQLite reads run on IO, never on the main thread. Refreshes are coalesced so
+    // several status events cannot queue redundant full-table reads.
     fun refresh() {
-        _state.update { it.copy(tasks = AppGraph.db.allTasks()) }
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            val tasks = withContext(Dispatchers.IO) { AppGraph.db.allTasks() }
+            _state.update { it.copy(tasks = tasks) }
+        }
     }
 
     fun pause(id: String) {
-        AppGraph.engine.pause(id)
-        refresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            AppGraph.engine.pause(id)
+            refresh()
+        }
     }
 
     fun resume(id: String) {
-        AppGraph.engine.resume(id)
-        UploadService.start(getApplication())
-        refresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            AppGraph.engine.resume(id)
+            UploadService.start(getApplication())
+            refresh()
+        }
     }
 
     fun cancel(id: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             AppGraph.engine.cancel(id)
             refresh()
         }
     }
 
     fun pauseAll() {
-        AppGraph.engine.pauseAll()
-        refresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            AppGraph.engine.pauseAll()
+            refresh()
+        }
     }
 
     fun resumeAll() {
-        AppGraph.engine.resumeAll()
-        UploadService.start(getApplication())
-        refresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            AppGraph.engine.resumeAll()
+            UploadService.start(getApplication())
+            refresh()
+        }
     }
 
     fun retry(id: String) {
-        AppGraph.engine.retry(id)
-        UploadService.start(getApplication())
-        refresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            AppGraph.engine.retry(id)
+            UploadService.start(getApplication())
+            refresh()
+        }
     }
 
     fun deleteRecord(id: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             // 仅清理本机任务历史，不触碰已上传的云端文件或分享链接。
             AppGraph.db.deleteTask(id)
             refresh()
@@ -120,7 +123,7 @@ class TasksViewModel(app: android.app.Application) : androidx.lifecycle.AndroidV
     }
 
     fun clearFinished() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             AppGraph.db.clearFinished()
             refresh()
         }
@@ -135,45 +138,127 @@ fun TasksScreen(
     onOpen: (String) -> Unit,
 ) {
     val state by vm.state.collectAsState()
-    LaunchedEffect(Unit) { vm.refresh() }
+    // This collector exists only while the task page is on screen. Hidden routes
+    // no longer keep a background DB refresh loop alive.
+    LaunchedEffect(vm) {
+        vm.refresh()
+        AppGraph.engine.changes.collect { vm.refresh() }
+    }
+    // UploadEngine can report every small socket read. Sample its StateFlow at a
+    // bounded UI cadence so progress remains smooth without recomposing per buffer.
+    val liveProgress by produceState(initialValue = AppGraph.engine.progress.value) {
+        while (true) {
+            val latest = AppGraph.engine.progress.value
+            if (latest != value) value = latest
+            delay(if (latest.isEmpty()) 400L else 100L)
+        }
+    }
 
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    val running = state.tasks.count { it.status == UploadTask.STATUS_UPLOADING }
+    val waiting = state.tasks.count { it.status == UploadTask.STATUS_QUEUED || it.status == UploadTask.STATUS_PAUSED }
+    val completed = state.tasks.count { it.status == UploadTask.STATUS_COMPLETED }
+    val failed = state.tasks.count { it.status == UploadTask.STATUS_FAILED }
+    val scheme = MaterialTheme.colorScheme
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
-            Text("上传任务", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            TextButton(onClick = { vm.clearFinished() }) { Text("清空已结束") }
+            PageHeading(
+                title = "上传任务",
+                subtitle = "实时查看进度，管理后台传输",
+                eyebrow = "TRANSFER ACTIVITY",
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { vm.clearFinished() }) { Text("清理记录") }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-            OutlinedButton(onClick = { vm.pauseAll() }, modifier = Modifier.weight(1f)) { Text("全部暂停") }
-            Button(onClick = { vm.resumeAll() }, modifier = Modifier.weight(1f)) { Text("全部继续") }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            MetricTile(
+                label = "上传中",
+                value = running.toString(),
+                detail = "正在传输",
+                modifier = Modifier.weight(1f),
+            )
+            MetricTile(
+                label = "等待处理",
+                value = waiting.toString(),
+                detail = "排队 / 暂停",
+                modifier = Modifier.weight(1f),
+            )
+            MetricTile(
+                label = "已完成",
+                value = completed.toString(),
+                detail = if (failed > 0) "$failed 个失败" else "全部正常",
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            OutlinedButton(
+                onClick = { vm.pauseAll() },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(15.dp),
+            ) { Text("全部暂停") }
+            Button(
+                onClick = { vm.resumeAll() },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(15.dp),
+            ) { Text("全部继续") }
         }
 
         if (state.tasks.isEmpty()) {
             SectionCard {
-                Text("没有上传任务", fontWeight = FontWeight.Medium)
-                Text("从上传页选择文件后会出现在这里", style = MaterialTheme.typography.bodySmall)
+                Text("目前没有上传任务", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "开始上传后，进度、速度和分享链接会显示在这里。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
             }
         }
 
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             items(state.tasks, key = { it.id }) { task ->
-                val live = state.progress[task.id]
+                val live = liveProgress[task.id]
                 val uploaded = live?.bytesUploaded ?: task.bytesUploaded
                 val speed = live?.bytesPerSecond ?: 0L
-                val ratio = if (task.sizeBytes > 0) (uploaded.toFloat() / task.sizeBytes).coerceIn(0f, 1f) else 0f
+                val ratio = if (task.sizeBytes > 0) {
+                    (uploaded.toFloat() / task.sizeBytes).coerceIn(0f, 1f)
+                } else 0f
 
                 SectionCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(task.displayName, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
-                                "${formatBytes(uploaded)} / ${formatBytes(task.sizeBytes)} · ${(ratio * 100).toInt()}%",
+                                task.displayName,
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 2,
+                            )
+                            Text(
+                                "${formatBytes(task.sizeBytes)} · ${(ratio * 100).toInt()}%",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = scheme.onSurfaceVariant,
                             )
                         }
                         StatusChip(
@@ -196,20 +281,32 @@ fun TasksScreen(
                     }
 
                     if (task.status != UploadTask.STATUS_COMPLETED) {
-                        LinearProgressIndicator(progress = { ratio }, modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                            color = scheme.primary,
+                            trackColor = scheme.surfaceVariant,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { 1f },
+                            modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                            color = scheme.tertiary,
+                            trackColor = scheme.surfaceVariant,
+                        )
                     }
+
                     if (task.status == UploadTask.STATUS_UPLOADING && speed > 0) {
                         Text(
-                            "速度 ${UploadService.formatSpeed(speed)}" + (
-                                live?.etaSeconds?.let { " · 剩余 ${UploadService.formatDuration(it)}" } ?: ""
-                                ),
+                            "速度 ${UploadService.formatSpeed(speed)}" +
+                                (live?.etaSeconds?.let { " · 预计剩余 ${UploadService.formatDuration(it)}" } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = scheme.primary,
                         )
                     }
 
                     if (task.error != null) {
-                        Text(task.error!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Text(task.error!!, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
 
                     if (task.totalParts > 0) {
@@ -222,25 +319,30 @@ fun TasksScreen(
                         UploadTask.STATUS_COMPLETED -> {
                             if (task.shareUrl != null) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = { onCopy(task.shareUrl!!) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("复制链接") }
-                                    OutlinedButton(onClick = { onOpen(task.shareUrl!!) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) { Text("打开分享页") }
+                                    OutlinedButton(
+                                        onClick = { onCopy(task.shareUrl!!) },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(13.dp),
+                                    ) { Text("复制链接") }
+                                    OutlinedButton(
+                                        onClick = { onOpen(task.shareUrl!!) },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(13.dp),
+                                    ) { Text("打开分享页") }
                                 }
-                                Text(task.shareUrl!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    task.shareUrl!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.primary,
+                                )
                             } else {
-                                Text("分享链接未记录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("分享链接未记录", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                             }
                             OutlinedButton(
                                 onClick = { vm.deleteRecord(task.id) },
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                            ) {
-                                Text("删除任务记录")
-                            }
-                            Text(
-                                "只删除这条本机任务历史，不会删除已上传的云端文件或分享链接。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                                shape = RoundedCornerShape(13.dp),
+                            ) { Text("删除本机任务记录") }
                         }
                         UploadTask.STATUS_FAILED -> {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
