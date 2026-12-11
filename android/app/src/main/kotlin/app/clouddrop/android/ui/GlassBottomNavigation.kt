@@ -537,7 +537,7 @@ fun GlassBottomNavigation(
                                     )
                                 }
                         } else {
-                            Modifier.background(scheme.primary.copy(alpha = 0.15f), pillShape)
+                            Modifier.background(colors.primary.copy(alpha = 0.15f), pillShape)
                         },
                     )
                     .height(56.dp)
