@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +56,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -86,6 +88,7 @@ fun GlassBottomNavigation(
     if (items.isEmpty()) return
 
     val selectedIndex = items.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
+    val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val currentOnSelect by rememberUpdatedState(onSelect)
@@ -94,6 +97,8 @@ fun GlassBottomNavigation(
     var pointerDown by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var dragStretch by remember { mutableFloatStateOf(0f) }
+    var dragPosition by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
+    val displayedIndex = if (dragging) dragPosition else position.value
 
     LaunchedEffect(selectedIndex) {
         if (!dragging) {
@@ -170,7 +175,7 @@ fun GlassBottomNavigation(
                 ),
         ) {
             val slotWidth = (maxWidth - 8.dp) / items.size
-            val indicatorOffset = 4.dp + slotWidth * position.value
+            val indicatorOffset = 4.dp + slotWidth * displayedIndex
             val stretch = dragStretch.coerceIn(0f, 1f)
 
             // An invisible twin of the tab row records the dock and its glyphs.
@@ -305,7 +310,7 @@ fun GlassBottomNavigation(
                                         } else 0f
                                         // A short velocity projection gives a quick flick
                                         // enough momentum to settle on the next destination.
-                                        val projected = position.value + velocityIndex * 0.14f
+                                        val projected = dragPosition + velocityIndex * 0.14f
                                         val target = projected.roundToInt().coerceIn(items.indices)
 
                                         dragging = false
@@ -314,10 +319,12 @@ fun GlassBottomNavigation(
                                         currentOnSelect(items[target].route)
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         if (target == selectedIndex) {
-                                            position.animateTo(
-                                                target.toFloat(),
-                                                spring(dampingRatio = 0.72f, stiffness = 420f),
-                                            )
+                                            scope.launch {
+                                                position.animateTo(
+                                                    target.toFloat(),
+                                                    spring(dampingRatio = 0.72f, stiffness = 420f),
+                                                )
+                                            }
                                         }
                                     } else {
                                         pointerDown = false
@@ -344,7 +351,7 @@ fun GlassBottomNavigation(
                                     val fraction = (change.position.x / size.width.toFloat())
                                     val nextIndex = (fraction * items.size - 0.5f)
                                         .coerceIn(0f, items.lastIndex.toFloat())
-                                    position.snapTo(nextIndex)
+                                    dragPosition = nextIndex
 
                                     val slotPx = size.width.toFloat() / items.size.coerceAtLeast(1)
                                     dragStretch = if (slotPx > 0f) {
@@ -366,17 +373,19 @@ fun GlassBottomNavigation(
                                 dragging = false
                                 pointerDown = false
                                 dragStretch = 0f
-                                position.animateTo(
-                                    selectedIndex.toFloat(),
-                                    spring(dampingRatio = 0.78f, stiffness = 390f),
-                                )
+                                scope.launch {
+                                    position.animateTo(
+                                        selectedIndex.toFloat(),
+                                        spring(dampingRatio = 0.78f, stiffness = 390f),
+                                    )
+                                }
                             }
                         }
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEachIndexed { index, item ->
-                    val distance = abs(position.value - index).coerceIn(0f, 1f)
+                    val distance = abs(displayedIndex - index).coerceIn(0f, 1f)
                     val focus = 1f - distance
                     val scale by animateFloatAsState(
                         targetValue = 1f + focus * 0.035f + pressProgress * focus * 0.025f,
