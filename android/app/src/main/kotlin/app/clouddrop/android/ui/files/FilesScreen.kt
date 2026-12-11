@@ -21,7 +21,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,9 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.clouddrop.android.data.AppGraph
@@ -283,21 +279,6 @@ fun FilesScreen(
     val state by vm.state.collectAsState()
     var sortMenu by remember { mutableStateOf(false) }
     var expiryTarget by remember { mutableStateOf<RemoteFile?>(null) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    // NavHost 可能保留已访问过的 tab 内容；LaunchedEffect(Unit) 只在首次进入时运行。
-    // 监听当前 back-stack entry 的 ON_RESUME，确保每次切回“文件”页都会重新拉取云端列表。
-    DisposableEffect(lifecycleOwner, vm) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) vm.refresh()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            vm.refresh()
-        }
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
