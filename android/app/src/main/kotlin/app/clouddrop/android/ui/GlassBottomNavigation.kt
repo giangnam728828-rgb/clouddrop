@@ -253,6 +253,8 @@ fun GlassBottomNavigation(
                         },
                         layerBlock = {
                             val p = pressProgress.value
+                            // Translate the lens in the same layer that samples its backdrop.
+                            translationX = 4.dp.toPx() + sliderPosition.value * slotWidthPx
                             scaleX = 1f + 0.12f * p
                             scaleY = 1f + 0.055f * p
                         },
@@ -263,10 +265,7 @@ fun GlassBottomNavigation(
                                 else Color.White.copy(alpha = 0.24f + 0.10f * p)
                             )
                         },
-                    )
-                    .graphicsLayer {
-                        translationX = 4.dp.toPx() + sliderPosition.value * slotWidthPx
-                    },
+                    ),
             )
 
             Row(
@@ -320,7 +319,15 @@ fun GlassBottomNavigation(
                                     .coerceIn(items.indices)
                                 pointerDown = false
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                currentOnSelect(items[target].route)
+                                scope.launch {
+                                    // Settle the capsule first; navigation then follows the
+                                    // same endpoint without ever snapping back through layout.
+                                    sliderPosition.animateTo(
+                                        target.toFloat(),
+                                        spring(dampingRatio = 0.78f, stiffness = 520f),
+                                    )
+                                    currentOnSelect(items[target].route)
+                                }
                             },
                             onDragCancel = {
                                 pointerDown = false
