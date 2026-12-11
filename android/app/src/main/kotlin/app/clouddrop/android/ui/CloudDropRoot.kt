@@ -56,10 +56,10 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 
 private val NAV_ITEMS = listOf(
-    GlassNavItem("home", "首页", Icons.Outlined.Home, HomeFilled),
+    GlassNavItem("home", "首页", Icons.Outlined.Home, Icons.Filled.HomeFilled),
     GlassNavItem("files", "文件", Icons.Outlined.FolderOpen, Icons.Filled.Folder),
-    GlassNavItem("tasks", "任务", Icons.Outlined.TaskAlt, TaskAltFilled),
-    GlassNavItem("settings", "设置", Icons.Outlined.Settings, SettingsFilled),
+    GlassNavItem("tasks", "任务", Icons.Outlined.TaskAlt, Icons.Filled.TaskAltFilled),
+    GlassNavItem("settings", "设置", Icons.Outlined.Settings, Icons.Filled.SettingsFilled),
 )
 
 @Composable
