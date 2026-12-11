@@ -44,7 +44,9 @@ import app.clouddrop.android.ui.Tone
 import app.clouddrop.android.ui.formatBytes
 import app.clouddrop.android.ui.formatDate
 import app.clouddrop.android.ui.formatRemaining
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,7 +76,7 @@ class HomeViewModel : ViewModel() {
             _state.update { it.copy(loading = true, error = null) }
             val health = runCatching { AppGraph.api.health() }.getOrNull()
             val logged = AppGraph.loggedIn
-            val localPending = AppGraph.db.pendingCount()
+            val localPending = withContext(Dispatchers.IO) { AppGraph.db.pendingCount() }
             if (!logged) {
                 _state.update {
                     it.copy(loading = false, loggedIn = false, health = health, localPending = localPending)
