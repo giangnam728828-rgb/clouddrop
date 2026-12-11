@@ -267,7 +267,7 @@ fun GlassBottomNavigation(
             valueRange = 0f..items.lastIndex.toFloat(),
             visibilityThreshold = 0.001f,
             initialScale = 1f,
-            pressedScale = 78f / 56f,
+            pressedScale = 1.14f,
             canDrag = { offset -> offset.x in 0f..totalWidthPx },
             onDragStarted = { position ->
                 updateValue(indexAt(position.x).toFloat())
@@ -422,16 +422,16 @@ fun GlassBottomNavigation(
                             effects = {
                                 padding = maxOf(padding, 40.dp.toPx())
                                 vibrancy()
-                                blur(4.dp.toPx(), 4.dp.toPx())
+                                blur(2.5.dp.toPx(), 2.5.dp.toPx())
                                 lens(
-                                    refractionHeight = 24.dp.toPx(),
-                                    refractionAmount = 24.dp.toPx(),
+                                    refractionHeight = 16.dp.toPx(),
+                                    refractionAmount = 14.dp.toPx(),
                                 )
                             },
                             onDrawFront = { drawEdgeStroke(pillShape, baseHighlight.value, 0.75f) },
                             layerBlock = {
                                 val width = size.width.coerceAtLeast(1f)
-                                val scale = lerp(1f, 1f + 16.dp.toPx() / width, dampedDragAnimation.pressProgress)
+                                val scale = lerp(1f, 1f + 10.dp.toPx() / width, dampedDragAnimation.pressProgress)
                                 scaleX = scale
                                 scaleY = scale
                             },
@@ -479,8 +479,8 @@ fun GlassBottomNavigation(
                         shape = { pillShape },
                         effects = {
                             vibrancy()
-                            blur(4.dp.toPx(), 4.dp.toPx())
-                            lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
+                            blur(2.5.dp.toPx(), 2.5.dp.toPx())
+                            lens(refractionHeight = 16.dp.toPx(), refractionAmount = 14.dp.toPx())
                         },
                         onDrawSurface = { drawRect(containerColor) },
                     )
@@ -518,10 +518,10 @@ fun GlassBottomNavigation(
                                     effects = {
                                         val progress = dampedDragAnimation.pressProgress
                                         lens(
-                                            refractionHeight = 10.dp.toPx() * progress,
-                                            refractionAmount = 14.dp.toPx() * progress,
+                                            refractionHeight = 7.dp.toPx() * progress,
+                                            refractionAmount = 9.dp.toPx() * progress,
                                             depthEffect = true,
-                                            chromaticAberration = 0.5f,
+                                            chromaticAberration = 0.2f,
                                         )
                                     },
                                     onDrawFront = {
@@ -550,7 +550,7 @@ fun GlassBottomNavigation(
                                 )
                                 .innerShadow(shape = pillShape) {
                                     InnerShadow(
-                                        radius = 8.dp * dampedDragAnimation.pressProgress,
+                                        radius = 6.dp * dampedDragAnimation.pressProgress,
                                         color = Color.Black.copy(alpha = 0.15f),
                                         alpha = dampedDragAnimation.pressProgress,
                                     )
