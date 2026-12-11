@@ -90,6 +90,30 @@ jobs:
           echo "Application ID, versionCode, versionName and signing certificate verified."
           sha256sum "$APK"
 
+      - name: 配置 Android 模拟器硬件加速与兼容回退
+        run: |
+          set -euo pipefail
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "KVM is available; Android Emulator can use hardware acceleration."
+          else
+            echo "KVM is unavailable; enabling the Android Emulator TCG compatibility flag."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
+      - name: 上传签名 Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: clouddrop-release-apk-1.0.7
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 90
+          if-no-files-found: error
+
       - name: Android 16 模拟器启动冒烟测试（正式签名 APK）
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -97,6 +121,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: auto
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
           disable-animations: true
           script: |
@@ -126,14 +152,6 @@ jobs:
           path: ${{ runner.temp }}/clouddrop-smoke/logcat.txt
           retention-days: 7
           if-no-files-found: ignore
-
-      - name: 上传签名 Release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: clouddrop-release-apk-1.0.7
-          path: android/app/build/outputs/apk/release/app-release.apk
-          retention-days: 90
-          if-no-files-found: error
 
       - name: 上传单元测试报告
         if: always()
