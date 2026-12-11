@@ -52,6 +52,7 @@ import app.clouddrop.android.ui.formatRemaining
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
@@ -91,8 +92,7 @@ class FilesViewModel : ViewModel() {
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
-    private var searchJob: Job? = null
-    private var refreshJob: Job? = null
+    private var loadJob: Job? = null
 
     init {
         // Load as soon as the retained ViewModel is first created, rather than
@@ -102,8 +102,8 @@ class FilesViewModel : ViewModel() {
 
     fun setQuery(q: String) {
         _state.update { it.copy(query = q) }
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             delay(320)
             loadFiles()
         }
@@ -115,8 +115,8 @@ class FilesViewModel : ViewModel() {
 
     fun setSort(s: FileSort) {
         _state.update { it.copy(sort = s) }
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             delay(80)
             loadFiles()
         }
@@ -163,14 +163,16 @@ class FilesViewModel : ViewModel() {
                     current.copy(loading = false, files = page.items, shareUrls = localShares)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _state.update { it.copy(loading = false, error = e.message ?: "加载文件失败") }
         }
     }
 
     fun refresh() {
-        refreshJob?.cancel()
-        refreshJob = viewModelScope.launch { loadFiles() }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch { loadFiles() }
     }
 
     fun visibleFiles(): List<RemoteFile> {
