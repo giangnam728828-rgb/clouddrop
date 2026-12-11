@@ -146,7 +146,7 @@ class FilesViewModel : ViewModel() {
                 query = request.query,
                 sort = request.sort.sort,
                 order = request.sort.order,
-                limit = 120,
+                limit = 200,
             )
             val taskShares = AppGraph.db.allTasks()
                 .mapNotNull { t -> t.fileId?.let { id -> if (t.shareUrl != null) id to t.shareUrl else null } }
