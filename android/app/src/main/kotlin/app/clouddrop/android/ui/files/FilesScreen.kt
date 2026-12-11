@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -407,7 +408,7 @@ fun FilesScreen(
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.CircularProgressIndicator(
-                            modifier = Modifier.padding(end = 12.dp).then(Modifier),
+                            modifier = Modifier.padding(end = 12.dp).size(20.dp),
                             strokeWidth = 2.dp,
                         )
                         Text("正在同步云端文件…", color = scheme.onSurfaceVariant)
