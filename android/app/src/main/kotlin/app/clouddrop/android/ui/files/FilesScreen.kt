@@ -477,10 +477,11 @@ private fun FileCard(
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                    tonalElevation = 10.dp,
-                    shadowElevation = 18.dp,
-                    border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f)),
+                    shape = RoundedCornerShape(19.dp),
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    tonalElevation = 3.dp,
+                    shadowElevation = 14.dp,
+                    border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)),
                 ) {
                     if (shareUrl != null) {
                         DropdownMenuItem(
