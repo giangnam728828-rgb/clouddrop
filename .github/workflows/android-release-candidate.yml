@@ -76,7 +76,7 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
 
           BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
-          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='8' versionName='1.0.7'"
+          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='9' versionName='1.0.8'"
 
           CERT="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d '[:space:]')"
           EXPECTED_CERT="b085259eab8c7b993ff2ff010b561ff5ad2f3b31f427b26e413e5553d73c62a4"
@@ -109,7 +109,7 @@ jobs:
       - name: 上传签名 Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: clouddrop-release-apk-1.0.7
+          name: clouddrop-release-candidate-apk-1.0.8
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 90
           if-no-files-found: error
@@ -141,7 +141,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: clouddrop-release-unit-test-report
+          name: clouddrop-release-candidate-unit-test-report
           path: android/app/build/reports/tests/
           retention-days: 7
           if-no-files-found: ignore

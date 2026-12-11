@@ -1,4 +1,4 @@
-name: Android 1.0.7 Signed APK
+name: Android 1.0.8 Signed APK
 
 on:
   push:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: 测试、启动验证并上传 1.0.7 正式签名 APK
+    name: 测试、启动验证并上传 1.0.8 正式签名 APK
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -74,7 +74,7 @@ jobs:
           BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
           BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
-          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='8' versionName='1.0.7'"
+          printf '%s\n' "$BADGING" | grep -F "package: name='app.clouddrop.android' versionCode='9' versionName='1.0.8'"
           CERT="$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d '[:space:]')"
           EXPECTED_CERT="b085259eab8c7b993ff2ff010b561ff5ad2f3b31f427b26e413e5553d73c62a4"
           test "$CERT" = "$EXPECTED_CERT" || {
@@ -111,7 +111,120 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
           disable-animations: true
           script: |
-            bash -euo pipefail -c 'APK="${{ github.workspace }}/android/app/build/outputs/apk/release/app-release.apk"; LOG="${{ runner.temp }}/clouddrop-smoke/logcat.txt"; mkdir -p "$(dirname "$LOG")"; echo "Smoke-test APK: $APK"; test -s "$APK"; adb wait-for-device; adb install -r "$APK"; adb shell pm grant app.clouddrop.android android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true; adb logcat -c; adb shell am force-stop app.clouddrop.android; adb shell am start -W -n app.clouddrop.android/.MainActivity; sleep 12; adb logcat -d -v time > "$LOG"; PID="$(adb shell pidof app.clouddrop.android | tr -d "\r" | xargs)"; if [ -z "$PID" ]; then echo "::error::CloudDrop main process exited after launch"; grep -n -A30 -B8 "FATAL EXCEPTION\\|AndroidRuntime" "$LOG" | tail -100 || true; exit 1; fi; echo "Android 16 startup smoke passed; process PID: $PID"'
+            set -euo pipefail
+            APK="${{ github.workspace }}/android/app/build/outputs/apk/release/app-release.apk"
+            LOG="${{ runner.temp }}/clouddrop-smoke/logcat.txt"
+            UI_XML="${{ runner.temp }}/clouddrop-smoke/window.xml"
+            mkdir -p "$(dirname "$LOG")"
+            test -s "$APK"
+            adb wait-for-device
+            adb install -r "$APK"
+            adb shell pm grant app.clouddrop.android android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+            adb logcat -c
+            adb shell am force-stop app.clouddrop.android
+            adb shell am start -W -n app.clouddrop.android/.MainActivity
+            sleep 12
+            PID="$(adb shell pidof app.clouddrop.android | tr -d "\r" | xargs)"
+            if [ -z "$PID" ]; then
+              echo "::error::CloudDrop main process exited after launch"
+              adb logcat -d -v time > "$LOG"
+              grep -n -A30 -B8 "FATAL EXCEPTION\\|AndroidRuntime" "$LOG" | tail -100 || true
+              exit 1
+            fi
+
+            dump_ui() {
+              adb shell uiautomator dump /sdcard/clouddrop-window.xml >/dev/null
+              adb shell cat /sdcard/clouddrop-window.xml | tr -d "\r" > "$UI_XML"
+            }
+
+            find_center() {
+              python3 - "$UI_XML" "$1" <<'PY'
+            import re, sys, xml.etree.ElementTree as ET
+            tree = ET.parse(sys.argv[1])
+            wanted = sys.argv[2]
+            matches = []
+            for node in tree.iter("node"):
+                values = (node.attrib.get("text", ""), node.attrib.get("content-desc", ""))
+                if any(wanted == value or wanted in value for value in values):
+                    bounds = node.attrib.get("bounds", "")
+                    match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", bounds)
+                    if match:
+                        x1, y1, x2, y2 = map(int, match.groups())
+                        matches.append((y2, (x1 + x2) // 2, (y1 + y2) // 2))
+            if not matches:
+                raise SystemExit(1)
+            # For duplicate labels (e.g. the Settings heading and tab), choose the
+            # bottom-most node, which is the navigation dock item.
+            _, x, y = max(matches)
+            print(f"{x} {y}")
+            PY
+            }
+
+            tap_label() {
+              label="$1"
+              for attempt in 1 2 3 4 5 6; do
+                dump_ui
+                coords="$(find_center "$label" 2>/dev/null || true)"
+                if [ -n "$coords" ]; then
+                  read -r x y <<< "$coords"
+                  adb shell input tap "$x" "$y"
+                  sleep 2
+                  return 0
+                fi
+                # The Home shortcut sits below the first viewport; scroll to it.
+                adb shell input swipe 540 1450 540 470 350
+                sleep 1
+              done
+              echo "::error::Could not find tappable UI label: $label"
+              cat "$UI_XML"
+              return 1
+            }
+
+            assert_visible() {
+              label="$1"
+              for attempt in 1 2 3 4 5; do
+                dump_ui
+                if grep -Fq "$label" "$UI_XML"; then
+                  return 0
+                fi
+                sleep 1
+              done
+              echo "::error::Expected screen text not visible: $label"
+              cat "$UI_XML"
+              return 1
+            }
+
+            assert_home() {
+              # Return the Home scroll view to its first section before checking it.
+              adb shell input swipe 540 470 540 1500 350 || true
+              sleep 1
+              assert_visible "文件中转，从这里开始"
+            }
+
+            # Reproduce the reported path: Home shortcut -> Tasks -> Home.
+            tap_label "查看上传任务"
+            assert_visible "上传任务"
+            tap_label "首页"
+            assert_home
+
+            # Verify that Home can also be reached from each other primary tab.
+            tap_label "文件"
+            assert_visible "文件库"
+            tap_label "首页"
+            assert_home
+
+            tap_label "设置"
+            assert_visible "服务器地址"
+            tap_label "首页"
+            assert_home
+
+            tap_label "任务"
+            assert_visible "上传任务"
+            tap_label "首页"
+            assert_home
+
+            adb logcat -d -v time > "$LOG"
+            echo "Android 16 startup and bottom-navigation smoke tests passed; process PID: $PID"
 
       - name: 上传 Android 16 启动日志
         if: always()
@@ -123,10 +236,10 @@ jobs:
           if-no-files-found: ignore
 
       # 仅在模拟器成功启动并保持进程存活后，才发布正式 APK。
-      - name: 上传 1.0.7 正式签名 APK
+      - name: 上传 1.0.8 正式签名 APK
         uses: actions/upload-artifact@v4
         with:
-          name: clouddrop-release-apk-1.0.7
+          name: clouddrop-release-apk-1.0.8
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 90
           if-no-files-found: error
@@ -135,7 +248,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: clouddrop-1.0.7-unit-test-report
+          name: clouddrop-1.0.8-unit-test-report
           path: android/app/build/reports/tests/
           retention-days: 7
           if-no-files-found: ignore

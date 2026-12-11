@@ -175,13 +175,22 @@ fun CloudDropRoot() {
                     selectedRoute = currentRoute,
                     backdrop = backdrop,
                     onSelect = { route ->
-                        if (currentRoute != route) {
-                            nav.navigate(route) {
-                                popUpTo(nav.graph.startDestinationId) {
-                                    saveState = true
+                        when {
+                            route == "home" -> {
+                                // The home destination is the permanent root. Pop back to
+                                // its existing entry instead of navigating to a saved copy.
+                                nav.popBackStack(route = "home", inclusive = false)
+                            }
+                            currentRoute != route -> {
+                                // Main tabs are peers, not a stack of independent copies.
+                                // Reset to the home root before opening another tab so
+                                // returning to Home always reveals the actual HomeScreen.
+                                nav.navigate(route) {
+                                    popUpTo("home") {
+                                        inclusive = false
+                                    }
+                                    launchSingleTop = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
                             }
                         }
                     },

@@ -336,7 +336,7 @@ fun SettingsScreen(vm: SettingsViewModel) {
         }
 
         SectionCard(title = "关于 CloudDrop") {
-            MetaRow("应用版本", "1.0.7")
+            MetaRow("应用版本", "1.0.8")
             if (state.version.isNotBlank()) MetaRow("服务端版本", state.version)
             MetaRow("包名", "app.clouddrop.android")
             Text(
