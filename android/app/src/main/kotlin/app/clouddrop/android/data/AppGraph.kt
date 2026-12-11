@@ -27,8 +27,10 @@ object AppGraph {
     lateinit var engine: UploadEngine
         private set
 
+    @Volatile
     private var initialized = false
 
+    @Synchronized
     fun init(context: Context) {
         if (initialized) return
         val app = context.applicationContext
@@ -37,9 +39,14 @@ object AppGraph {
         db = UploadDb(app)
         api = ApiClient(settings, secureStore)
         engine = UploadEngine(app, db, api, settings)
-        UploadScheduler.ensurePeriodic(app)
-        registerNetworkCallback(app)
         initialized = true
+
+        // WorkManager can touch its internal database during enqueue. It is not
+        // required to render the first frame, so keep startup orchestration off main.
+        networkScope.launch {
+            runCatching { UploadScheduler.ensurePeriodic(app) }
+            runCatching { registerNetworkCallback(app) }
+        }
     }
 
     val loggedIn: Boolean get() = !secureStore.loadToken().isNullOrBlank()
