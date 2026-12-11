@@ -407,7 +407,7 @@ fun GlassBottomNavigation(
                                 dragUpdates.trySend(latestSelectedIndex.toFloat())
                             }
                         }
-                    }                    },
+                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEachIndexed { index, item ->
