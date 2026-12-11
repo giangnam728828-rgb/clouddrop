@@ -98,9 +98,10 @@ fun GlassBottomNavigation(
     val position = remember(items.size) { Animatable(selectedIndex.toFloat()) }
     var pointerDown by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
+    var settling by remember { mutableStateOf(false) }
     var dragStretch by remember { mutableFloatStateOf(0f) }
     var dragPosition by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
-    val displayedIndex = if (dragging) dragPosition else position.value
+    val displayedIndex = if (dragging || settling) dragPosition else position.value
 
     LaunchedEffect(selectedIndex) {
         if (!dragging) {
@@ -326,11 +327,18 @@ fun GlassBottomNavigation(
 
                                         dragging = false
                                         pointerDown = false
+                                        settling = true
                                         dragStretch = 0f
-                                        currentOnSelect(items[target].route)
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        if (target == selectedIndex) {
-                                            scope.launch {
+                                        val releasePosition = dragPosition
+                                        scope.launch {
+                                            // Snap the animation value to the finger's final
+                                            // position before handing selection back to NavHost.
+                                            // This prevents the indicator jumping to the old tab.
+                                            position.snapTo(releasePosition)
+                                            settling = false
+                                            currentOnSelect(items[target].route)
+                                            if (target == selectedIndex) {
                                                 position.animateTo(
                                                     target.toFloat(),
                                                     spring(dampingRatio = 0.72f, stiffness = 420f),
@@ -383,8 +391,12 @@ fun GlassBottomNavigation(
                             if (didDrag && dragging) {
                                 dragging = false
                                 pointerDown = false
+                                settling = true
                                 dragStretch = 0f
+                                val releasePosition = dragPosition
                                 scope.launch {
+                                    position.snapTo(releasePosition)
+                                    settling = false
                                     position.animateTo(
                                         selectedIndex.toFloat(),
                                         spring(dampingRatio = 0.78f, stiffness = 390f),
