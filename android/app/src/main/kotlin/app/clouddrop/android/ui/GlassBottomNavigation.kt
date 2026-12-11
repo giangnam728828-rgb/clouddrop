@@ -183,8 +183,8 @@ fun GlassBottomNavigation(
                         shape = { dockShape },
                         effects = {
                             vibrancy()
-                            blur(8.dp.toPx())
-                            lens(24.dp.toPx() * stretch, 24.dp.toPx() * stretch)
+                            blur(7.dp.toPx())
+                            lens(22.dp.toPx() * (0.82f + 0.18f * stretch), 22.dp.toPx() * (0.82f + 0.18f * stretch))
                         },
                         highlight = { Highlight.Default.copy(alpha = stretch) },
                         onDrawSurface = {
@@ -237,19 +237,19 @@ fun GlassBottomNavigation(
                         effects = {
                             val p = pressProgress.value
                             lens(
-                                10.dp.toPx() * p,
-                                14.dp.toPx() * p,
+                                11.dp.toPx() + 5.dp.toPx() * p,
+                                15.dp.toPx() + 5.dp.toPx() * p,
                                 chromaticAberration = true,
                             )
                         },
                         highlight = {
-                            Highlight.Default.copy(alpha = 0.32f + 0.62f * pressProgress.value)
+                            Highlight.Default.copy(alpha = 0.68f + 0.28f * pressProgress.value)
                         },
-                        shadow = { Shadow(alpha = 0.14f + 0.26f * pressProgress.value) },
+                        shadow = { Shadow(alpha = 0.20f + 0.24f * pressProgress.value) },
                         innerShadow = {
                             InnerShadow(
-                                radius = 8.dp * pressProgress.value,
-                                alpha = 0.7f * pressProgress.value,
+                                radius = 7.dp + 3.dp * pressProgress.value,
+                                alpha = 0.30f + 0.38f * pressProgress.value,
                             )
                         },
                         layerBlock = {
@@ -262,8 +262,8 @@ fun GlassBottomNavigation(
                         onDrawSurface = {
                             val p = pressProgress.value
                             drawRect(
-                                if (isDark) Color.White.copy(alpha = 0.13f + 0.06f * p)
-                                else Color.White.copy(alpha = 0.24f + 0.10f * p)
+                                if (isDark) Color.White.copy(alpha = 0.16f + 0.07f * p)
+                                else Color.White.copy(alpha = 0.29f + 0.08f * p)
                             )
                         },
                     ),
