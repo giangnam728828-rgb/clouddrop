@@ -185,7 +185,8 @@ export async function handlePublicArchiveEntry(request, env, token, fileId, entr
         },
       });
     }
-    if (format === 'ai') {      if (textExtensions.has(ext)) {
+    if (format === 'ai') {
+      if (textExtensions.has(ext)) {
         const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
         return ok({
           file: { name: entry.name, mimeType, sizeBytes: bytes.byteLength },
