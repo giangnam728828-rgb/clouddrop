@@ -4,8 +4,23 @@ import fs from 'node:fs';
 
 const source = fs.readFileSync(new URL('../src/assets/share.js', import.meta.url), 'utf8');
 
-test('share pages never create a browser-side ZIP package', () => {
-  assert.doesNotMatch(source, /buildZip|FetchStreamReader|showSaveFilePicker|正在本地流式打包|全部下载（ZIP）/);
+test('share pages do not rebuild archives in the browser', () => {
+  assert.doesNotMatch(source, /buildZip|FetchStreamReader|ZipWriter|showSaveFilePicker|正在本地流式打包|全部下载（ZIP）/);
+});
+
+test('ZIP archives are opened online through HTTP range reads', () => {
+  assert.match(source, /new zip\.HttpRangeReader/);
+  assert.match(source, /new zip\.ZipReader/);
+  assert.match(source, /useRangeHeader: true/);
+  assert.match(source, /preventHeadRequest: true/);
+  assert.match(source, /function openArchive\(file\)/);
+  assert.match(source, /function previewArchiveEntry\(entry\)/);
+});
+
+test('archive previews stay bounded and keep the original package downloadable', () => {
+  assert.match(source, /MAX_TEXT_PREVIEW/);
+  assert.match(source, /MAX_IMAGE_PREVIEW/);
+  assert.match(source, /下载整个压缩包/);
 });
 
 test('single-file shares expose a direct link to the original file', () => {

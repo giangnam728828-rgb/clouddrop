@@ -229,7 +229,7 @@ async function handleDevPut(request, env, sessionId, partNumber) {
   return json({ partNumber: n, etag: result.etag, size: result.size }, 200, { etag: `"${result.etag}"` });
 }
 
-async function handleDevGet(env, fileId) {
+async function handleDevGet(request, env, fileId) {
   if (!isLocalMode(env)) return fail('NOT_FOUND', '接口不存在', 404);
   const file = await env.DB.prepare('SELECT id, object_key, original_name, mime_type FROM files WHERE id = ?1')
     .bind(fileId)
@@ -238,12 +238,13 @@ async function handleDevGet(env, fileId) {
   const obj = await env.BUCKET.get(file.object_key);
   if (!obj) return fail('OBJECT_MISSING', '本地模拟对象不存在', 404);
   const filename = String(file.original_name || 'download').replace(/[^\w.\-\u4e00-\u9fff ]+/g, '_');
+  const inline = new URL(request.url).searchParams.get('inline') === '1';
   return new Response(obj.body, {
     status: 200,
     headers: {
       'content-type': file.mime_type || 'application/octet-stream',
       'content-length': String(obj.size || 0),
-      'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(filename)}`,
       'cache-control': 'no-store',
     },
   });
@@ -280,7 +281,7 @@ const ROUTES = [
     h: (r, e, c, g) => handlePublicDownload(r, e, g[1], g[2]),
   },
   { m: 'PUT', re: /^\/api\/dev\/put\/([^/]+)\/([^/]+)$/, h: (r, e, c, g) => handleDevPut(r, e, g[1], g[2]) },
-  { m: 'GET', re: /^\/api\/dev\/get\/([^/]+)$/, h: (r, e, c, g) => handleDevGet(e, g[1]) },
+  { m: 'GET', re: /^\/api\/dev\/get\/([^/]+)$/, h: (r, e, c, g) => handleDevGet(r, e, g[1]) },
   {
     m: 'POST',
     re: /^\/api\/dev\/cron$/,

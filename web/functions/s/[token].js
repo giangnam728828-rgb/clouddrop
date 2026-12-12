@@ -14,7 +14,7 @@ export async function onRequestGet({ request, env, params }) {
   if (!asset.ok) return asset;
 
   let html = await asset.text();
-  const scriptTag = '<script src="/assets/share.js?v=1.0.8" type="module"></script>';
+  const scriptTag = '<script src="/assets/share.js?v=1.0.9" type="module"></script>';
   if (!html.includes(scriptTag)) {
     return new Response('Share page template is missing its client script', {
       status: 500,

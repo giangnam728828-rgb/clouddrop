@@ -6,6 +6,10 @@ const state = {
   token: '',
   data: null,
   ui: null,
+  zipReader: null,
+  archiveFile: null,
+  archiveEntries: [],
+  archiveObjectUrls: [],
 };
 
 // ---------------- 基础工具 ----------------
@@ -58,8 +62,13 @@ function el(tag, className, text) {
   return node;
 }
 
-function downloadUrl(fileId) {
-  return `${apiBase()}/api/public/share/${encodeURIComponent(state.token)}/files/${encodeURIComponent(fileId)}/download`;
+function downloadUrl(fileId, inline = false) {
+  const base = `${apiBase()}/api/public/share/${encodeURIComponent(state.token)}/files/${encodeURIComponent(fileId)}/download`;
+  return inline ? `${base}?inline=1` : base;
+}
+
+function isArchiveFile(file) {
+  return /\.(zip|apk|jar|docx|xlsx|pptx|odt|ods|odp|epub)$/i.test(String(file.name || ''));
 }
 
 async function fetchJsonWithRetry(url, attempts = 3) {
@@ -123,17 +132,21 @@ function renderShare() {
   head.appendChild(meta);
 
   const actions = el('div', 'actions');
+  const singleArchive = files.length === 1 && isArchiveFile(files[0]);
   const primary = el(
     'a',
     'btn primary',
-    files.length === 1 ? '⬇ 直接下载原文件' : `查看 ${files.length} 个文件`,
+    singleArchive ? '📂 打开压缩包' : files.length === 1 ? '⬇ 直接下载原文件' : `查看 ${files.length} 个文件`,
   );
-  if (files.length === 1) {
-    // A single shared package is already the original file. Do not download it,
-    // fetch it again and wrap it in a second ZIP inside the browser.
+  if (singleArchive) {
+    primary.href = '#shared-files';
+    primary.onclick = (event) => {
+      event.preventDefault();
+      openArchive(files[0]);
+    };
+  } else if (files.length === 1) {
     primary.href = downloadUrl(files[0].id);
   } else {
-    // Multi-file shares open as a browsable file list; each item downloads directly.
     primary.href = '#shared-files';
   }
   primary.rel = 'noopener';
@@ -166,23 +179,38 @@ function renderFile(file) {
   row.appendChild(el('div', 'file-icon', (file.ext || 'file').slice(0, 4)));
 
   const body = el('div', 'file-body');
-  const fileName = el('a', 'file-name', file.name);
-  fileName.href = downloadUrl(file.id);
-  fileName.rel = 'noopener';
+  const archive = isArchiveFile(file);
+  const fileName = archive ? el('button', 'file-name file-open', file.name) : el('a', 'file-name', file.name);
+  if (archive) {
+    fileName.type = 'button';
+    fileName.onclick = () => openArchive(file);
+  } else {
+    fileName.href = downloadUrl(file.id);
+    fileName.rel = 'noopener';
+  }
   body.appendChild(fileName);
   const sub = el('div', 'file-sub', `${formatBytes(file.sizeBytes)} · ${formatRemaining(file.remainingMs)}`);
   sub.title = file.name;
   body.appendChild(sub);
   row.appendChild(body);
 
-  // Use a real navigation link. The API responds with a redirect to the original
-  // object and Content-Disposition: attachment; this works better on mobile than
-  // scripting a temporary cross-origin <a download> click.
-  const link = el('a', 'btn', '下载原文件');
-  link.href = downloadUrl(file.id);
-  link.rel = 'noopener';
-  link.setAttribute('aria-label', `下载 ${file.name}`);
-  row.appendChild(link);
+  if (archive) {
+    const open = el('button', 'btn primary', '打开查看');
+    open.type = 'button';
+    open.onclick = () => openArchive(file);
+    row.appendChild(open);
+
+    const download = el('a', 'btn', '下载原包');
+    download.href = downloadUrl(file.id);
+    download.rel = 'noopener';
+    row.appendChild(download);
+  } else {
+    const link = el('a', 'btn', '下载原文件');
+    link.href = downloadUrl(file.id);
+    link.rel = 'noopener';
+    link.setAttribute('aria-label', `下载 ${file.name}`);
+    row.appendChild(link);
+  }
   return row;
 }
 
@@ -269,6 +297,282 @@ async function load() {
   } else {
     renderError({ icon: '⚠️', title: '无法打开分享', detail: message });
   }
+}
+
+// ---------------- 在线浏览压缩包 ----------------
+
+let zipModulePromise = null;
+const TEXT_EXTENSIONS = new Set([
+  'txt', 'md', 'json', 'xml', 'csv', 'tsv', 'log', 'ini', 'conf',
+  'yaml', 'yml', 'js', 'mjs', 'cjs', 'ts', 'css', 'html', 'htm',
+  'kt', 'kts', 'java', 'py', 'sh', 'bash', 'toml', 'properties',
+  'gradle', 'sql', 'svg',
+]);
+const IMAGE_MIME = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
+  svg: 'image/svg+xml',
+};
+const MAX_TEXT_PREVIEW = 2 * 1024 * 1024;
+const MAX_IMAGE_PREVIEW = 24 * 1024 * 1024;
+const MAX_PDF_PREVIEW = 40 * 1024 * 1024;
+const MAX_ENTRY_DOWNLOAD = 128 * 1024 * 1024;
+
+function loadZipJs() {
+  if (window.zip) return Promise.resolve(window.zip);
+  if (zipModulePromise) return zipModulePromise;
+  zipModulePromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = '/vendor/zip.min.js?v=1.0.9';
+    script.async = true;
+    script.onload = () => (window.zip ? resolve(window.zip) : reject(new Error('ZIPJS_NO_GLOBAL')));
+    script.onerror = () => reject(new Error('ZIPJS_LOAD_FAILED'));
+    document.head.appendChild(script);
+  });
+  return zipModulePromise;
+}
+
+function entryExtension(entry) {
+  const name = String(entry.filename || '').split('/').pop();
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+}
+
+function entryPreviewKind(entry) {
+  const ext = entryExtension(entry);
+  const size = Number(entry.uncompressedSize || 0);
+  if (TEXT_EXTENSIONS.has(ext) && size <= MAX_TEXT_PREVIEW) return 'text';
+  if (IMAGE_MIME[ext] && size <= MAX_IMAGE_PREVIEW) return 'image';
+  if (ext === 'pdf' && size <= MAX_PDF_PREVIEW) return 'pdf';
+  return '';
+}
+
+function cleanupArchiveUrls() {
+  for (const url of state.archiveObjectUrls) URL.revokeObjectURL(url);
+  state.archiveObjectUrls = [];
+}
+
+async function closeArchiveReader() {
+  cleanupArchiveUrls();
+  if (state.zipReader) {
+    try { await state.zipReader.close(); } catch { /* ignore close errors */ }
+  }
+  state.zipReader = null;
+  state.archiveFile = null;
+  state.archiveEntries = [];
+}
+
+function renderArchiveLoading(file) {
+  app.replaceChildren();
+  const card = el('section', 'card');
+  const back = el('button', 'btn', '← 返回分享文件');
+  back.type = 'button';
+  back.onclick = async () => {
+    await closeArchiveReader();
+    renderShare();
+  };
+  card.appendChild(back);
+  card.appendChild(el('h1', null, file.name));
+  card.appendChild(el('p', 'meta', '正在读取压缩包目录…只读取目录索引，不会下载整个压缩包。'));
+  card.appendChild(el('div', 'skeleton'));
+  app.appendChild(card);
+}
+
+function renderArchive(file, entries) {
+  app.replaceChildren();
+  const files = entries.filter((entry) => !entry.directory);
+  const totalBytes = files.reduce((sum, entry) => sum + Number(entry.uncompressedSize || 0), 0);
+
+  const head = el('section', 'card');
+  const actions = el('div', 'actions');
+  const back = el('button', 'btn', '← 返回分享文件');
+  back.type = 'button';
+  back.onclick = async () => {
+    await closeArchiveReader();
+    renderShare();
+  };
+  actions.appendChild(back);
+  const download = el('a', 'btn', '下载整个压缩包');
+  download.href = downloadUrl(file.id);
+  download.rel = 'noopener';
+  actions.appendChild(download);
+  head.appendChild(actions);
+  head.appendChild(el('h1', null, file.name));
+  const meta = el('div', 'meta');
+  meta.appendChild(el('span', 'badge', `${files.length} 个文件`));
+  meta.appendChild(el('span', 'badge', `${entries.filter((entry) => entry.directory).length} 个文件夹`));
+  meta.appendChild(el('span', 'badge', `解压后 ${formatBytes(totalBytes)}`));
+  head.appendChild(meta);
+  head.appendChild(el('p', 'meta archive-hint', '已在线打开压缩包目录。只有点击预览或提取某个文件时，才会读取该文件的数据。'));
+  app.appendChild(head);
+
+  const listCard = el('section', 'card');
+  listCard.appendChild(el('h2', null, '压缩包内容'));
+  const list = el('div', 'list');
+  if (!entries.length) list.appendChild(el('p', 'meta', '这个压缩包里没有文件。'));
+  entries.slice(0, 3000).forEach((entry) => {
+    const row = el('div', 'file archive-entry');
+    const directory = Boolean(entry.directory);
+    const ext = entryExtension(entry);
+    row.appendChild(el('div', 'file-icon', directory ? 'DIR' : (ext || 'file').slice(0, 4)));
+    const body = el('div', 'file-body');
+    body.appendChild(el('div', 'file-name archive-path', entry.filename || (directory ? '文件夹' : '未命名文件')));
+    body.appendChild(el('div', 'file-sub', directory ? '文件夹' : `${formatBytes(entry.uncompressedSize || 0)} · 压缩后 ${formatBytes(entry.compressedSize || 0)}`));
+    row.appendChild(body);
+
+    if (!directory) {
+      const kind = entryPreviewKind(entry);
+      const action = el('button', 'btn' + (kind ? ' primary' : ''), kind ? '预览' : '提取');
+      action.type = 'button';
+      action.disabled = Number(entry.uncompressedSize || 0) > MAX_ENTRY_DOWNLOAD && !kind;
+      action.onclick = () => kind ? previewArchiveEntry(entry) : extractArchiveEntry(entry);
+      row.appendChild(action);
+    }
+    list.appendChild(row);
+  });
+  if (entries.length > 3000) {
+    listCard.appendChild(el('p', 'notice', `文件数量较多，当前显示前 3000 项，共 ${entries.length} 项。可使用原包下载查看完整目录。`));
+  }
+  listCard.appendChild(list);
+  app.appendChild(listCard);
+}
+
+async function openArchive(file) {
+  await closeArchiveReader();
+  state.archiveFile = file;
+  renderArchiveLoading(file);
+  try {
+    const zip = await loadZipJs();
+    if (!zip.HttpRangeReader || !zip.ZipReader) throw new Error('当前浏览器的压缩包预览组件不完整');
+    // B2 supports byte ranges: read the ZIP directory and the selected entry only.
+    const rangeReader = new zip.HttpRangeReader(downloadUrl(file.id, true), {
+      useRangeHeader: true,
+      preventHeadRequest: true,
+    });
+    const reader = new zip.ZipReader(rangeReader);
+    const entries = await reader.getEntries({ strictness: 'balanced' });
+    state.zipReader = reader;
+    state.archiveFile = file;
+    state.archiveEntries = entries;
+    renderArchive(file, entries);
+  } catch (error) {
+    await closeArchiveReader();
+    app.replaceChildren();
+    const card = el('section', 'card center');
+    card.appendChild(el('div', 'big', '📦'));
+    card.appendChild(el('h1', null, '无法在线打开这个压缩包'));
+    card.appendChild(el('p', 'meta', String(error && error.message || error)));
+    card.appendChild(el('p', 'meta', '在线预览需要 ZIP 格式和服务器分段读取支持。原始压缩包仍然可以直接下载。'));
+    const actions = el('div', 'actions');
+    const back = el('button', 'btn', '返回分享文件');
+    back.type = 'button';
+    back.onclick = () => renderShare();
+    const download = el('a', 'btn primary', '下载原压缩包');
+    download.href = downloadUrl(file.id);
+    download.rel = 'noopener';
+    actions.append(back, download);
+    card.appendChild(actions);
+    app.appendChild(card);
+  }
+}
+
+async function previewArchiveEntry(entry) {
+  const kind = entryPreviewKind(entry);
+  if (!kind) return;
+  const zip = await loadZipJs();
+  renderArchiveEntryLoading(entry);
+  try {
+    if (kind === 'text') {
+      const value = await entry.getData(new zip.TextWriter());
+      const card = renderArchiveEntryHeader(entry);
+      const pre = el('pre', 'archive-text');
+      pre.textContent = value;
+      card.appendChild(pre);
+      app.replaceChildren(card);
+      return;
+    }
+
+    const ext = entryExtension(entry);
+    const mime = kind === 'image' ? IMAGE_MIME[ext] : 'application/pdf';
+    const blob = await entry.getData(new zip.BlobWriter(mime));
+    const url = URL.createObjectURL(blob);
+    state.archiveObjectUrls.push(url);
+    const card = renderArchiveEntryHeader(entry);
+    if (kind === 'image') {
+      const image = el('img', 'archive-image');
+      image.src = url;
+      image.alt = entry.filename;
+      card.appendChild(image);
+    } else {
+      const frame = el('iframe', 'archive-pdf');
+      frame.src = url;
+      frame.title = entry.filename;
+      frame.loading = 'lazy';
+      card.appendChild(frame);
+    }
+    app.replaceChildren(card);
+  } catch (error) {
+    app.replaceChildren(renderArchiveEntryHeader(entry));
+    app.appendChild(el('p', 'notice error', `预览失败：${String(error && error.message || error)}。这个文件可能已加密或格式不受支持。`));
+  }
+}
+
+function renderArchiveEntryHeader(entry) {
+  const card = el('section', 'card');
+  const actions = el('div', 'actions');
+  const back = el('button', 'btn', '← 返回压缩包');
+  back.type = 'button';
+  back.onclick = () => {
+    cleanupArchiveUrls();
+    renderArchive(state.archiveFile, state.archiveEntries);
+  };
+  actions.appendChild(back);
+  const download = el('button', 'btn primary', '提取下载此文件');
+  download.type = 'button';
+  download.disabled = Number(entry.uncompressedSize || 0) > MAX_ENTRY_DOWNLOAD;
+  download.onclick = () => extractArchiveEntry(entry);
+  actions.appendChild(download);
+  card.appendChild(actions);
+  card.appendChild(el('h1', null, entry.filename));
+  card.appendChild(el('p', 'meta', formatBytes(entry.uncompressedSize || 0)));
+  return card;
+}
+
+function renderArchiveEntryLoading(entry) {
+  app.replaceChildren();
+  const card = renderArchiveEntryHeader(entry);
+  card.appendChild(el('p', 'meta', '正在读取选中项…'));
+  card.appendChild(el('div', 'skeleton'));
+  app.appendChild(card);
+}
+
+async function extractArchiveEntry(entry) {
+  const size = Number(entry.uncompressedSize || 0);
+  if (size > MAX_ENTRY_DOWNLOAD) {
+    showArchiveError('这个文件较大，为避免手机内存不足，请下载整个压缩包后在本机解压。');
+    return;
+  }
+  try {
+    const zip = await loadZipJs();
+    const blob = await entry.getData(new zip.BlobWriter('application/octet-stream'));
+    const url = URL.createObjectURL(blob);
+    state.archiveObjectUrls.push(url);
+    const link = el('a');
+    link.href = url;
+    link.download = String(entry.filename || 'file').split('/').pop() || 'file';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } catch (error) {
+    showArchiveError(`提取失败：${String(error && error.message || error)}`);
+  }
+}
+
+function showArchiveError(message) {
+  const notice = el('div', 'notice error', message);
+  const current = app.querySelector('.card');
+  if (current) current.appendChild(notice);
+  else app.prepend(notice);
 }
 
 // 分享页只展示文件清单，并通过原始下载链接直连对象存储。

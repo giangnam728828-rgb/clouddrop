@@ -6,19 +6,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEnv } from './lib/env.mjs';
 import { handleRestoreFileShare } from '../worker/src/handlers/shares.js';
-import { handlePublicShare } from '../worker/src/handlers/public.js';
+import { handlePublicShare, handlePublicDownload } from '../worker/src/handlers/public.js';
 import { hashToken } from '../worker/src/handlers/uploads.js';
 import worker from '../worker/src/index.js';
 
 const backendDir = fileURLToPath(new URL('../', import.meta.url));
 
-async function withEnv(run) {
+async function withEnv(run, overrides = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clouddrop-shares-'));
   const env = await createEnv({
     backendDir,
     dataDir,
     fresh: true,
-    overrides: { PUBLIC_SHARE_BASE_URL: 'https://clouddrop-2oy.pages.dev' },
+    overrides: { PUBLIC_SHARE_BASE_URL: 'https://clouddrop-2oy.pages.dev', ...overrides },
   });
   try {
     await run(env);
@@ -108,5 +108,64 @@ test('恢复分享：不存在的文件返回 404', async () => {
   await withEnv(async (env) => {
     const response = await handleRestoreFileShare(env, 'missing-file');
     assert.equal(response.status, 404);
+  });
+});
+
+
+test('公开分享下载支持 inline 预签名，用于 ZIP 在线预览', async () => {
+  await withEnv(async (env) => {
+    const token = 'InlinePreviewToken_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const tokenHash = await hashToken(token);
+    await env.DB.prepare(
+      "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
+        "VALUES ('col_inline', ?1, 'inline archive', ?2, NULL, NULL, 'active')",
+    ).bind(tokenHash, Date.now()).run();
+    await insertReadyFile(env, { id: 'file_inline', collectionId: 'col_inline', name: 'bundle.zip' });
+
+    const response = await handlePublicDownload(
+      new Request('https://api.example.test/api/public/share/' + token + '/files/file_inline/download?inline=1'),
+      env,
+      token,
+      'file_inline',
+    );
+    assert.equal(response.status, 302);
+    const signed = new URL(response.headers.get('location'));
+    assert.match(signed.searchParams.get('response-content-disposition'), /^inline;/);
+  }, {
+    DEV_LOCAL_R2: '0',
+    B2_ENDPOINT: 'https://s3.us-east-005.backblazeb2.com',
+    B2_REGION: 'us-east-005',
+    B2_ACCESS_KEY_ID: 'test-access-key',
+    B2_SECRET_ACCESS_KEY: 'test-secret-key',
+    B2_BUCKET_NAME: 'clouddrop-files',
+  });
+});
+
+test('常规公开下载仍保持 attachment，不影响原下载行为', async () => {
+  await withEnv(async (env) => {
+    const token = 'AttachmentPreviewToken_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const tokenHash = await hashToken(token);
+    await env.DB.prepare(
+      "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
+        "VALUES ('col_attachment', ?1, 'attachment', ?2, NULL, NULL, 'active')",
+    ).bind(tokenHash, Date.now()).run();
+    await insertReadyFile(env, { id: 'file_attachment', collectionId: 'col_attachment', name: 'normal.zip' });
+
+    const response = await handlePublicDownload(
+      new Request('https://api.example.test/api/public/share/' + token + '/files/file_attachment/download'),
+      env,
+      token,
+      'file_attachment',
+    );
+    assert.equal(response.status, 302);
+    const signed = new URL(response.headers.get('location'));
+    assert.match(signed.searchParams.get('response-content-disposition'), /^attachment;/);
+  }, {
+    DEV_LOCAL_R2: '0',
+    B2_ENDPOINT: 'https://s3.us-east-005.backblazeb2.com',
+    B2_REGION: 'us-east-005',
+    B2_ACCESS_KEY_ID: 'test-access-key',
+    B2_SECRET_ACCESS_KEY: 'test-secret-key',
+    B2_BUCKET_NAME: 'clouddrop-files',
   });
 });

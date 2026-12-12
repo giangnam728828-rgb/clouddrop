@@ -84,10 +84,13 @@ export async function handlePublicDownload(request, env, token, fileId) {
     return fail('FILE_EXPIRED', '该文件已过期', 410);
   }
 
+  const inline = new URL(request.url).searchParams.get('inline') === '1';
   if (isLocalMode(env)) {
-    return Response.redirect(new URL(`/api/dev/get/${file.id}`, request.url).toString(), 302);
+    const target = new URL(`/api/dev/get/${file.id}`, request.url);
+    if (inline) target.searchParams.set('inline', '1');
+    return Response.redirect(target.toString(), 302);
   }
-  const url = await presignDownloadUrl(env, file.object_key, file.original_name, false);
+  const url = await presignDownloadUrl(env, file.object_key, file.original_name, inline);
   return new Response(null, {
     status: 302,
     headers: { location: url, 'cache-control': 'no-store', 'access-control-allow-origin': '*' },
