@@ -1,4 +1,4 @@
-// 公开访问：分享页元数据 + 单文件下载（302 到 R2 预签名）
+// 公开访问：分享页元数据 + 文件下载；ZIP 在线预览由 Worker 同源代理字节流。
 import { isLocalMode, presignDownloadUrl } from '../r2.js';
 import { fail, json, now, ok } from '../util.js';
 import { extOf } from './files.js';
@@ -91,6 +91,29 @@ export async function handlePublicDownload(request, env, token, fileId) {
     return Response.redirect(target.toString(), 302);
   }
   const url = await presignDownloadUrl(env, file.object_key, file.original_name, inline);
+
+  // ZIP.js uses fetch() with Range headers. Redirecting the browser to private B2
+  // makes that request depend on bucket CORS rules. For inline preview, fetch the
+  // signed object from the Worker instead and stream the response back same-origin.
+  // Normal downloads remain direct redirects to avoid proxying large downloads.
+  if (inline) {
+    const headers = new Headers();
+    const range = request.headers.get('range');
+    const ifRange = request.headers.get('if-range');
+    if (range) headers.set('range', range);
+    if (ifRange) headers.set('if-range', ifRange);
+    const upstream = await fetch(url, { method: 'GET', headers, redirect: 'follow' });
+    const responseHeaders = new Headers();
+    for (const name of ['content-type', 'content-length', 'content-range', 'etag', 'last-modified']) {
+      const value = upstream.headers.get(name);
+      if (value) responseHeaders.set(name, value);
+    }
+    responseHeaders.set('accept-ranges', upstream.headers.get('accept-ranges') || 'bytes');
+    responseHeaders.set('cache-control', 'no-store');
+    responseHeaders.set('content-disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.original_name || 'archive')}`);
+    return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders });
+  }
+
   return new Response(null, {
     status: 302,
     headers: { location: url, 'cache-control': 'no-store', 'access-control-allow-origin': '*' },
