@@ -33,7 +33,7 @@ test('share HTML server-renders file names and direct preview links for non-JS r
     const html = await response.text();
     assert.equal(response.status, 200);
     assert.match(html, /角色立绘\.png/);
-    assert.match(html, /说明\\.md/);
+    assert.ok(html.includes('说明.md'));
     assert.match(html, /在线读取\/预览/);
     assert.match(html, /format=json/);
     assert.match(html, /noindex, follow/);
