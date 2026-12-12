@@ -1,5 +1,4 @@
-// CloudDrop 分享页逻辑：元数据加载 / 单文件下载 / 浏览器端流式 ZIP64 打包
-// 依赖：/vendor/zip.min.js（zip.js 2.7.x，UMD，挂到 window.zip）
+// CloudDrop 分享页：加载分享信息、展示文件清单，并直接下载原始文件。
 
 const app = document.getElementById('app');
 
@@ -167,7 +166,10 @@ function renderFile(file) {
   row.appendChild(el('div', 'file-icon', (file.ext || 'file').slice(0, 4)));
 
   const body = el('div', 'file-body');
-  body.appendChild(el('div', 'file-name', file.name));
+  const fileName = el('a', 'file-name', file.name);
+  fileName.href = downloadUrl(file.id);
+  fileName.rel = 'noopener';
+  body.appendChild(fileName);
   const sub = el('div', 'file-sub', `${formatBytes(file.sizeBytes)} · ${formatRemaining(file.remainingMs)}`);
   sub.title = file.name;
   body.appendChild(sub);
