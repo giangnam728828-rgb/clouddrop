@@ -112,36 +112,6 @@ test('恢复分享：不存在的文件返回 404', async () => {
 });
 
 
-test('公开分享下载支持 inline 预签名，用于 ZIP 在线预览', async () => {
-  await withEnv(async (env) => {
-    const token = 'InlinePreviewToken_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-    const tokenHash = await hashToken(token);
-    await env.DB.prepare(
-      "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
-        "VALUES ('col_inline', ?1, 'inline archive', ?2, NULL, NULL, 'active')",
-    ).bind(tokenHash, Date.now()).run();
-    await insertReadyFile(env, { id: 'file_inline', collectionId: 'col_inline', name: 'bundle.zip' });
-
-    const response = await handlePublicDownload(
-      new Request('https://api.example.test/api/public/share/' + token + '/files/file_inline/download?inline=1'),
-      env,
-      token,
-      'file_inline',
-    );
-    assert.equal(response.status, 302);
-    const signed = new URL(response.headers.get('location'));
-    assert.match(signed.searchParams.get('response-content-disposition'), /^inline;/);
-  }, {
-    DEV_LOCAL_R2: '0',
-    B2_ENDPOINT: 'https://s3.us-east-005.backblazeb2.com',
-    B2_REGION: 'us-east-005',
-    B2_ACCESS_KEY_ID: 'test-access-key',
-    B2_SECRET_ACCESS_KEY: 'test-secret-key',
-    B2_BUCKET_NAME: 'clouddrop-files',
-  });
-});
-
-
 test('ZIP inline 预览由 Worker 代理 Range 字节流，不再要求浏览器访问 B2 CORS', async () => {
   await withEnv(async (env) => {
     const token = 'ProxyRangePreviewToken_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
