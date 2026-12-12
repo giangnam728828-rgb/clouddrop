@@ -64,7 +64,6 @@ export async function handlePublicShare(env, token) {
       files,
       downloadBase: `/api/public/share/${token}/files`,
     },
-    200,
     { 'cache-control': 'no-store' },
   );
 }
@@ -135,7 +134,7 @@ export async function handlePublicArchiveManifest(request, env, token, fileId) {
     return ok({
       archive: { id: loaded.file.id, name: loaded.file.original_name, sizeBytes: loaded.size, entryCount: entries.length },
       entries: publicEntries,
-    }, 200, { 'cache-control': 'no-store' });
+    }, { 'cache-control': 'no-store' });
   } catch (error) {
     return fail('ZIP_DIRECTORY_READ_FAILED', String(error?.message || error), 422);
   }
