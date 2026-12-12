@@ -57,3 +57,38 @@ test('share route exposes a machine-readable JSON manifest', async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test('ZIP share HTML and JSON include actual nested entries and direct content URLs', async () => {
+  const originalFetch = globalThis.fetch;
+  const zipPayload = {
+    ok: true,
+    share: { title: '桌宠素材', fileCount: 1, totalBytes: 4096 },
+    files: [{ id: 'archive_1', name: 'pet-assets.zip', sizeBytes: 4096 }],
+  };
+  const archivePayload = {
+    ok: true,
+    archive: { id: 'archive_1', name: 'pet-assets.zip', entryCount: 2 },
+    entries: [
+      { id: '0', path: '说明/素材说明.md', directory: false, sizeBytes: 100, readable: true, url: 'https://api.example.test/entry/0' },
+      { id: '1', path: '立绘/角色.png', directory: false, sizeBytes: 3996, readable: true, url: 'https://api.example.test/entry/1' },
+    ],
+  };
+  globalThis.fetch = async (url) => String(url).includes('/archives/archive_1/manifest')
+    ? Response.json(archivePayload)
+    : Response.json(zipPayload);
+  try {
+    const htmlResponse = await onRequestGet(makeContext('https://clouddrop-2oy.pages.dev/s/' + token));
+    const html = await htmlResponse.text();
+    assert.match(html, /ZIP 内部文件（2 项）/);
+    assert.match(html, /说明\\/素材说明\\.md/);
+    assert.match(html, /立绘\\/角色\\.png/);
+    assert.match(html, /直接读取文件内容/);
+
+    const jsonResponse = await onRequestGet(makeContext('https://clouddrop-2oy.pages.dev/s/' + token + '?format=json'));
+    const body = await jsonResponse.json();
+    assert.equal(body.archives.archive_1.entries.length, 2);
+    assert.equal(body.archives.archive_1.entries[1].url, 'https://api.example.test/entry/1');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
