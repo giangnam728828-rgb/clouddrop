@@ -105,7 +105,7 @@ export async function onRequestGet({ request, env, params }) {
         return entry.directory
           ? `<li>📁 ${escapeHtml(entry.path)}</li>`
           : `<li>📄 <strong>${escapeHtml(entry.path)}</strong> <span>(${sizeLabel})</span> ${entry.url ? `<a href="${escapeHtml(entry.url)}">直接读取文件内容</a>` : ''}</li>`;
-      }).join('')}</ul></details>` : (/\.zip$/i.test(file.name || '') ? '<p>ZIP 内部目录暂时无法读取，请使用在线预览页面。</p>' : '');
+    const zipFiles = payload.files.filter((file) => /\.zip$/i.test(file.name || '')).slice(0, 10);
       return `<li><strong>${escapeHtml(file.name)}</strong> <span>(${formattedSize})</span> <a href="${escapeHtml(previewUrl)}">在线读取/预览</a> <a href="${escapeHtml(downloadUrl)}">下载原文件</a>${nested}</li>`;
     }).join('');
     const manifestUrl = new URL(request.url);
