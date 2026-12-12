@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 
 const source = fs.readFileSync(new URL('../src/assets/share.js', import.meta.url), 'utf8');
 
@@ -41,7 +40,8 @@ test('ZIP preview supports range failure fallback and uses bounded memory', () =
   assert.match(source, /forceRangeRequests: true/);
   assert.match(source, /MAX_ARCHIVE_FALLBACK/);
   assert.match(source, /new zip\.BlobReader\(blob\)/);
-  assert.match(source, /2\.8/); // updated client assets are built with the compatible ZIP library
+  const packageJson = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(packageJson.dependencies['@zip.js/zip.js'], '2.8.35');
 });
 
 test('archive preview supports video and audio in addition to text, images and PDF', () => {
