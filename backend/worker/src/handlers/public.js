@@ -62,7 +62,6 @@ export async function handlePublicShare(env, token) {
       },
       files,
       downloadBase: `/api/public/share/${token}/files`,
-      zipHint: 'ZIP64 打包在浏览器本地完成，不经过服务器',
     },
     200,
     { 'cache-control': 'no-store' },
