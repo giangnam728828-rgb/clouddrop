@@ -155,8 +155,13 @@ function renderShare() {
   const copyBtn = el('button', 'btn', '🔗 复制分享链接');
   copyBtn.type = 'button';
   copyBtn.onclick = () => copyLink(copyBtn);
+  const manifest = el('a', 'btn', 'AI 读取清单');
+  manifest.href = `${location.pathname}?format=json`;
+  manifest.rel = 'noopener';
+  manifest.title = '提供无需运行 JavaScript 即可读取的 JSON 文件清单';
   actions.appendChild(primary);
   actions.appendChild(copyBtn);
+  actions.appendChild(manifest);
   head.appendChild(actions);
 
   const notice = el('div', 'notice');
@@ -477,7 +482,7 @@ async function openArchive(file) {
         useRangeHeader: true,
         forceRangeRequests: true,
         preventHeadRequest: true,
-        maximumRangeSize: 4 * 1024 * 1024,
+        maximumRangeSize: 8 * 1024 * 1024,
       });
       const reader = new zip.ZipReader(rangeReader, { useWebWorkers: false });
       const entries = await reader.getEntries();
