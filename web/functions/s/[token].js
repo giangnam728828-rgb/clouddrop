@@ -53,7 +53,9 @@ export async function onRequestGet({ request, env, params }) {
   const url = new URL(request.url);
   const archiveManifests = {};
   const archiveErrors = {};
-  if (apiResponse.ok && payload?.ok && Array.isArray(payload.files)) {
+  // Do not parse large ZIP archives while rendering the ordinary share page.
+  // ZIP manifests are fetched only when the caller explicitly requests format=json.
+  if (url.searchParams.get('format') === 'json' && apiResponse.ok && payload?.ok && Array.isArray(payload.files)) {
     const zipFiles = payload.files.filter((file) => /\.zip$/i.test(file.name || '')).slice(0, 10);
     for (const file of payload.files.filter((item) => /\.zip$/i.test(item.name || '')).slice(10)) archiveErrors[file.id] = { code: 'ZIP_LIMIT', message: '单个分享最多自动解析前 10 个 ZIP' };
     await Promise.all(zipFiles.map(async (file) => {
