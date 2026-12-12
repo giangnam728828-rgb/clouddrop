@@ -220,10 +220,26 @@ export async function getObjectRange(env, key, start, end) {
   if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 0 || last < first) {
     throw new Error('INVALID_OBJECT_RANGE');
   }
-  const response = await s3Fetch(env, {
+
+  // Do not include Range in the SigV4 signed-header list. Some S3-compatible
+  // gateways normalize the Range header before signature verification, causing
+  // SignatureDoesNotMatch even though the byte-range itself is valid.
+  // A host-only presigned GET still authenticates the object request; Range is
+  // an ordinary, unsigned request header and is applied by the object store.
+  const cfg = b2Config(env);
+  const url = await presign({
+    host: cfg.host,
+    path: `/${cfg.bucket}/${key}`,
     method: 'GET',
-    key,
+    accessKeyId: cfg.accessKeyId,
+    secretAccessKey: cfg.secretAccessKey,
+    region: cfg.region,
+    expiresIn: 60,
+  });
+  const response = await fetch(url, {
+    method: 'GET',
     headers: { range: `bytes=${first}-${last}` },
+    redirect: 'follow',
   });
   if (response.status !== 206) {
     const detail = await response.text().catch(() => '');
