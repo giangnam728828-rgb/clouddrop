@@ -52,8 +52,10 @@ export async function onRequestGet({ request, env, params }) {
 
   const url = new URL(request.url);
   const archiveManifests = {};
+  const archiveErrors = {};
   if (apiResponse.ok && payload?.ok && Array.isArray(payload.files)) {
     const zipFiles = payload.files.filter((file) => /\.zip$/i.test(file.name || '')).slice(0, 10);
+    for (const file of payload.files.filter((item) => /\.zip$/i.test(item.name || '')).slice(10)) archiveErrors[file.id] = { code: 'ZIP_LIMIT', message: '单个分享最多自动解析前 10 个 ZIP' };
     await Promise.all(zipFiles.map(async (file) => {
       const manifestUrl = `${new URL(apiUrl(env, token)).origin}/api/public/share/${encodeURIComponent(token)}/archives/${encodeURIComponent(file.id)}/manifest`;
       try {
@@ -61,15 +63,18 @@ export async function onRequestGet({ request, env, params }) {
           headers: { accept: 'application/json' },
           cf: { cacheTtl: 0, cacheEverything: false },
         });
-        if (response.ok) {
-          const body = await response.json();
-          if (body?.ok && Array.isArray(body.entries)) archiveManifests[file.id] = body;
+        const body = await response.json().catch(() => null);
+        if (response.ok && body?.ok && Array.isArray(body.entries)) {
+          archiveManifests[file.id] = body;
+        } else {
+          archiveErrors[file.id] = body?.error || { code: 'ZIP_MANIFEST_HTTP_ERROR', message: `ZIP 目录接口返回 HTTP ${response.status}` };
         }
-      } catch {
-        // ZIP 目录读取失败时仍保留分享文件清单和原包下载入口。
+      } catch (error) {
+        archiveErrors[file.id] = { code: 'ZIP_MANIFEST_FETCH_FAILED', message: String(error?.message || error) };
       }
     }));
     payload.archives = archiveManifests;
+    payload.archiveErrors = archiveErrors;
   }
   if (url.searchParams.get('format') === 'json') {
     return jsonResponse(apiResponse, payload || { ok: false, error: { code: 'BAD_RESPONSE', message: '分享服务返回了无效数据' } });
@@ -100,12 +105,13 @@ export async function onRequestGet({ request, env, params }) {
         : size >= 1048576 ? `${(size / 1048576).toFixed(1)} MB`
         : size >= 1024 ? `${(size / 1024).toFixed(1)} KB` : `${size} B`;
       const archive = archiveManifests[file.id];
+      const archiveError = archiveErrors[file.id];
       const nested = archive ? `<details open><summary>ZIP 内部文件（${archive.entries.length} 项）</summary><ul>${archive.entries.slice(0, 10000).map((entry) => {
         const sizeLabel = Number(entry.sizeBytes || 0) >= 1048576 ? `${(Number(entry.sizeBytes) / 1048576).toFixed(1)} MB` : `${Math.round(Number(entry.sizeBytes || 0) / 1024)} KB`;
         return entry.directory
           ? `<li>📁 ${escapeHtml(entry.path)}</li>`
           : `<li>📄 <strong>${escapeHtml(entry.path)}</strong> <span>(${sizeLabel})</span> ${entry.url ? `<a href="${escapeHtml(entry.url)}">直接读取文件内容</a>` : ''}</li>`;
-      }).join('')}</ul></details>` : (/\.zip$/i.test(file.name || '') ? '<p>ZIP 内部目录暂时无法读取，请使用在线预览页面。</p>' : '');
+      }).join('')}</ul></details>` : (/\.zip$/i.test(file.name || '') ? `<div class="archive-read-error"><strong>ZIP 内部目录读取失败</strong><p>${escapeHtml(archiveError?.code || 'ZIP_MANIFEST_UNAVAILABLE')}: ${escapeHtml(archiveError?.message || '后端没有返回目录数据')}</p><p>机器读取接口：<a href="${escapeHtml(new URL(request.url).origin + new URL(apiUrl(env, token)).pathname + '/archives/' + encodeURIComponent(file.id) + '/manifest')}">直接查看 ZIP 目录 JSON</a></p></div>` : '');
       return `<li><strong>${escapeHtml(file.name)}</strong> <span>(${formattedSize})</span> <a href="${escapeHtml(previewUrl)}">在线读取/预览</a> <a href="${escapeHtml(downloadUrl)}">下载原文件</a>${nested}</li>`;
     }).join('');
     const manifestUrl = new URL(request.url);
