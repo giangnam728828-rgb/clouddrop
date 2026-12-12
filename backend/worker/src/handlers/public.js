@@ -119,7 +119,7 @@ export async function handlePublicArchiveManifest(request, env, token, fileId) {
     if (loaded.error) return loaded.error;
     const entries = await readZipDirectory(loaded.size, loaded.readRange);
     const base = new URL(request.url);
-    const entryBase = \`/api/public/share/\${encodeURIComponent(token)}/archives/\${encodeURIComponent(fileId)}/entries\`;
+    const entryBase = `/api/public/share/${encodeURIComponent(token)}/archives/${encodeURIComponent(fileId)}/entries`;
     const publicEntries = entries.map((entry) => ({
       id: entry.id,
       path: entry.name,
@@ -130,7 +130,7 @@ export async function handlePublicArchiveManifest(request, env, token, fileId) {
       compression: entry.method === 0 ? 'stored' : entry.method === 8 ? 'deflate' : 'unsupported',
       encrypted: entry.encrypted,
       readable: !entry.directory && !entry.encrypted && (entry.method === 0 || entry.method === 8) && entry.uncompressedSize <= 64 * 1024 * 1024,
-      url: entry.directory ? null : new URL(\`\${entryBase}/\${entry.id}\`, base).toString(),
+      url: entry.directory ? null : new URL(`${entryBase}/${entry.id}`, base).toString(),
     }));
     return ok({
       archive: { id: loaded.file.id, name: loaded.file.original_name, sizeBytes: loaded.size, entryCount: entries.length },
@@ -155,7 +155,7 @@ export async function handlePublicArchiveEntry(request, env, token, fileId, entr
     const headers = {
       'content-type': archiveEntryMime(entry.name),
       'content-length': String(bytes.byteLength),
-      'content-disposition': \`inline; filename*=UTF-8''\${encodeURIComponent(entry.name.split('/').pop() || 'file')}\`,
+      'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(entry.name.split('/').pop() || 'file')}`,
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
       'access-control-allow-origin': '*',
