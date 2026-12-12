@@ -34,3 +34,25 @@ test('multi-file shares open their file list and each file has a direct download
   assert.match(source, /link\.href = downloadUrl\(file\.id\)/);
   assert.doesNotMatch(source, /a\.download = file\.name/);
 });
+
+
+test('ZIP preview supports range failure fallback and uses bounded memory', () => {
+  assert.match(source, /forceRangeRequests: true/);
+  assert.match(source, /MAX_ARCHIVE_FALLBACK/);
+  assert.match(source, /new zip\.BlobReader\(blob\)/);
+  assert.match(source, /2\.8/); // updated client assets are built with the compatible ZIP library
+});
+
+test('archive preview supports video and audio in addition to text, images and PDF', () => {
+  assert.match(source, /VIDEO_MIME/);
+  assert.match(source, /AUDIO_MIME/);
+  assert.match(source, /archive-video/);
+  assert.match(source, /archive-audio/);
+});
+
+test('archive directory includes search and larger preview limits', () => {
+  assert.match(source, /archive-search/);
+  assert.match(source, /MAX_TEXT_PREVIEW = 8/);
+  assert.match(source, /MAX_IMAGE_PREVIEW = 64/);
+  assert.match(source, /MAX_PDF_PREVIEW = 100/);
+});
