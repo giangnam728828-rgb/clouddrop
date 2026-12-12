@@ -9,7 +9,7 @@ function escapeHtml(value) {
 }
 
 function apiUrl(env, token) {
-  const base = String(env.CLOUDDROP_API_BASE || DEFAULT_API_BASE).replace(/\\/+$/, '');
+  const base = String(env.CLOUDDROP_API_BASE || DEFAULT_API_BASE).replace(/\/+$/, '');
   return `${base}/api/public/share/${encodeURIComponent(token)}`;
 }
 
