@@ -1,5 +1,26 @@
 // Cloudflare Pages Function: /s/:token
-// 不依赖静态重写后的 window.location.pathname；直接从路由参数取得分享密钥。
+// 服务端预渲染分享清单，让不执行 JavaScript 的 AI/阅读器也能读取文件信息。
+const DEFAULT_API_BASE = 'https://clouddrop-api.2127795416.workers.dev';
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[ch]);
+}
+
+function apiUrl(env, token) {
+  const base = String(env.CLOUDDROP_API_BASE || DEFAULT_API_BASE).replace(/\\/+$/, '');
+  return `${base}/api/public/share/${encodeURIComponent(token)}`;
+}
+
+function jsonResponse(response, body) {
+  const headers = new Headers(response.headers);
+  headers.set('content-type', 'application/json; charset=utf-8');
+  headers.set('cache-control', 'no-store');
+  headers.set('access-control-allow-origin', '*');
+  return new Response(JSON.stringify(body), { status: response.status, headers });
+}
+
 export async function onRequestGet({ request, env, params }) {
   const token = typeof params?.token === 'string' ? params.token : '';
   if (!token || !/^[A-Za-z0-9_-]{20,128}$/.test(token)) {
@@ -9,12 +30,37 @@ export async function onRequestGet({ request, env, params }) {
     });
   }
 
+  let apiResponse;
+  try {
+    apiResponse = await fetch(apiUrl(env, token), {
+      headers: { accept: 'application/json' },
+      cf: { cacheTtl: 0, cacheEverything: false },
+    });
+  } catch {
+    return new Response('Share service temporarily unavailable', {
+      status: 502,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+    });
+  }
+
+  let payload;
+  try {
+    payload = await apiResponse.json();
+  } catch {
+    payload = null;
+  }
+
+  const url = new URL(request.url);
+  if (url.searchParams.get('format') === 'json') {
+    return jsonResponse(apiResponse, payload || { ok: false, error: { code: 'BAD_RESPONSE', message: '分享服务返回了无效数据' } });
+  }
+
   const assetUrl = new URL('/s.html', request.url);
   const asset = await env.ASSETS.fetch(new Request(assetUrl, { method: 'GET' }));
   if (!asset.ok) return asset;
 
   let html = await asset.text();
-  const scriptTag = '<script src="/assets/share.js?v=1.1.0" type="module"></script>';
+  const scriptTag = '<script src="/assets/share.js?v=1.1.2" type="module"></script>';
   if (!html.includes(scriptTag)) {
     return new Response('Share page template is missing its client script', {
       status: 500,
@@ -22,12 +68,32 @@ export async function onRequestGet({ request, env, params }) {
     });
   }
 
-  // token 仅接受 URL-safe 字符；JSON.stringify 防止把路由参数拼成可执行代码。
+  let serverRendered = '';
+  if (apiResponse.ok && payload?.ok && payload?.files?.length) {
+    const files = payload.files;
+    const links = files.map((file) => {
+      const base = `${new URL(apiUrl(env, token)).origin}/api/public/share/${encodeURIComponent(token)}/files/${encodeURIComponent(file.id)}/download`;
+      const previewUrl = `${base}?inline=1`;
+      const downloadUrl = base;
+      const size = Number(file.sizeBytes || 0);
+      const formattedSize = size >= 1073741824 ? `${(size / 1073741824).toFixed(1)} GB`
+        : size >= 1048576 ? `${(size / 1048576).toFixed(1)} MB`
+        : size >= 1024 ? `${(size / 1024).toFixed(1)} KB` : `${size} B`;
+      return `<li><strong>${escapeHtml(file.name)}</strong> <span>(${formattedSize})</span> <a href="${escapeHtml(previewUrl)}">在线读取/预览</a> <a href="${escapeHtml(downloadUrl)}">下载原文件</a></li>`;
+    }).join('');
+    const manifestUrl = new URL(request.url);
+    manifestUrl.searchParams.set('format', 'json');
+    serverRendered = `<section class="card" id="ai-readable-share"><h2>文件清单</h2><p>${escapeHtml(payload.share?.title || 'CloudDrop 分享')} · ${files.length} 个文件</p><p><a href="${escapeHtml(manifestUrl.toString())}">机器可读清单（JSON，供 AI / 阅读工具读取）</a></p><ul>${links}</ul></section>`;
+  } else if (!apiResponse.ok || !payload?.ok) {
+    serverRendered = `<section class="card"><h2>暂时无法读取分享清单</h2><p>${escapeHtml(payload?.error?.message || `HTTP ${apiResponse.status}`)}</p></section>`;
+  }
+
   const injection = `<script>window.CLOUDDROP_SHARE_TOKEN=${JSON.stringify(token)};</script>`;
   html = html.replace(scriptTag, injection + scriptTag);
+  html = html.replace('<div id="app" aria-live="polite">', `<div id="app" aria-live="polite">${serverRendered}`);
+  html = html.replace('name="robots" content="noindex, nofollow"', 'name="robots" content="noindex, follow"');
 
   const headers = new Headers(asset.headers);
-  // HTML 已注入 token，长度、ETag 和压缩状态都已改变，不能沿用原静态资源头。
   headers.delete('content-length');
   headers.delete('content-encoding');
   headers.delete('etag');
