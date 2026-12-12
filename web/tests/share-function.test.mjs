@@ -33,7 +33,7 @@ test('share HTML server-renders file names and direct preview links for non-JS r
     const html = await response.text();
     assert.equal(response.status, 200);
     assert.match(html, /角色立绘\.png/);
-    assert.match(html, /说明\.md/);
+    assert.ok(html.includes('说明/素材说明.md'));
     assert.match(html, /在线读取\/预览/);
     assert.match(html, /format=json/);
     assert.match(html, /noindex, follow/);
@@ -80,8 +80,8 @@ test('ZIP share HTML and JSON include actual nested entries and direct content U
     const htmlResponse = await onRequestGet(makeContext('https://clouddrop-2oy.pages.dev/s/' + token));
     const html = await htmlResponse.text();
     assert.match(html, /ZIP 内部文件（2 项）/);
-    assert.match(html, /说明\\/素材说明\\.md/);
-    assert.match(html, /立绘\\/角色\\.png/);
+    assert.ok(html.includes('说明/素材说明.md'));
+    assert.ok(html.includes('立绘/角色.png'));
     assert.match(html, /直接读取文件内容/);
 
     const jsonResponse = await onRequestGet(makeContext('https://clouddrop-2oy.pages.dev/s/' + token + '?format=json'));
