@@ -334,7 +334,7 @@ function loadZipJs() {
   if (zipModulePromise) return zipModulePromise;
   zipModulePromise = new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = '/vendor/zip.min.js?v=1.0.9';
+    script.src = '/vendor/zip.min.js?v=1.1.1';
     script.async = true;
     script.onload = () => (window.zip ? resolve(window.zip) : reject(new Error('ZIPJS_NO_GLOBAL')));
     script.onerror = () => reject(new Error('ZIPJS_LOAD_FAILED'));
