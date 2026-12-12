@@ -15,7 +15,7 @@ import {
 } from './handlers/uploads.js';
 import { handleAdminDownload, handleDelete, handleList, handlePatchExpiry } from './handlers/files.js';
 import { handleCreate, handleList as handleShareList, handleRevoke, handleRotate, handleRestoreFileShare } from './handlers/shares.js';
-import { handlePublicDownload, handlePublicShare } from './handlers/public.js';
+import { handlePublicArchiveEntry, handlePublicArchiveManifest, handlePublicDownload, handlePublicShare } from './handlers/public.js';
 
 const CORS = {
   'access-control-allow-origin': '*',
@@ -274,6 +274,16 @@ const ROUTES = [
   { m: 'POST', re: /^\/api\/admin\/shares\/([^/]+)\/rotate$/, h: (r, e, c, g) => handleRotate(e, g[1]) },
   { m: 'GET', re: /^\/api\/admin\/shares$/, h: (r, e) => handleShareList(e) },
   { m: 'DELETE', re: /^\/api\/admin\/shares\/([^/]+)$/, h: (r, e, c, g) => handleRevoke(e, g[1]) },
+  {
+    m: 'GET',
+    re: /^\/api\/public\/share\/([^/]+)\/archives\/([^/]+)\/manifest$/,
+    h: (r, e, c, g) => handlePublicArchiveManifest(r, e, g[1], g[2]),
+  },
+  {
+    m: 'GET',
+    re: /^\/api\/public\/share\/([^/]+)\/archives\/([^/]+)\/entries\/([^/]+)$/,
+    h: (r, e, c, g) => handlePublicArchiveEntry(r, e, g[1], g[2], g[3]),
+  },
   { m: 'GET', re: /^\/api\/public\/share\/([^/]+)$/, h: (r, e, c, g) => handlePublicShare(e, g[1]) },
   {
     m: 'GET',
