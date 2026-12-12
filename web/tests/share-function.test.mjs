@@ -83,6 +83,8 @@ test('ZIP share HTML and JSON include actual nested entries and direct content U
     assert.ok(html.includes('说明/素材说明.md'));
     assert.ok(html.includes('立绘/角色.png'));
     assert.match(html, /直接读取文件内容/);
+    assert.match(html, /纯文本直读/);
+    assert.match(html, /format=text/);
 
     const jsonResponse = await onRequestGet(makeContext('https://clouddrop-2oy.pages.dev/s/' + token + '?format=json'));
     const body = await jsonResponse.json();
