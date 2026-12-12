@@ -213,6 +213,24 @@ export async function presignPartUrl(env, key, uploadId, partNumber) {
   });
 }
 
+/** 通过 Worker 端 SigV4 Authorization 读取完整对象，不使用预签名 URL 或 Range。 */
+export async function getObjectBytes(env, key, maxBytes = 64 * 1024 * 1024) {
+  const response = await s3Fetch(env, { method: 'GET', key });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`OBJECT_GET_FAILED ${response.status} ${detail.slice(0, 160)}`);
+  }
+  const declared = Number(response.headers.get('content-length') || 0);
+  if (declared > maxBytes) {
+    await response.body?.cancel();
+    throw new Error(`OBJECT_TOO_LARGE ${declared} ${maxBytes}`);
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > maxBytes) throw new Error(`OBJECT_TOO_LARGE ${bytes.byteLength} ${maxBytes}`);
+  if (declared && bytes.byteLength !== declared) throw new Error('OBJECT_LENGTH_MISMATCH');
+  return bytes;
+}
+
 /** 从 B2 对象读取闭区间字节范围，供 ZIP 中央目录和单文件按需提取使用。 */
 export async function getObjectRange(env, key, start, end) {
   const first = Number(start);
