@@ -74,11 +74,17 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const routes = JSON.parse(fs.readFileSync('dist/_routes.json', 'utf8'));
-          if (JSON.stringify(routes.include) !== JSON.stringify(['/s/*']) || routes.exclude.length !== 0) {
-            throw new Error('Pages Functions 路由范围必须仅包含 /s/*');
+          if (JSON.stringify(routes.include) !== JSON.stringify(['/s/*', '/api/public/share/*']) || routes.exclude.length !== 0) {
+            throw new Error('Pages Functions 路由范围必须包含分享页和公开文件代理');
           }
-          if (!fs.existsSync('functions/s/[token].js')) {
-            throw new Error('缺少 /s/:token 分享路由 Function');
+          const requiredFunctions = [
+            'functions/s/[token].js',
+            'functions/api/public/share/[token]/archives/[fileId]/manifest.js',
+            'functions/api/public/share/[token]/archives/[fileId]/entries/[entryId].js',
+            'functions/api/public/share/[token]/files/[fileId]/download.js',
+          ];
+          for (const file of requiredFunctions) {
+            if (!fs.existsSync(file)) throw new Error('缺少 Pages Function: ' + file);
           }
           console.log('Pages Function route and invocation scope verified.');
           NODE
