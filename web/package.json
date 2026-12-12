@@ -6,7 +6,8 @@
   "description": "CloudDrop 公开分享页（Cloudflare Pages 静态站）",
   "scripts": {
     "build": "node build.mjs",
-    "dev": "node dev-server.mjs"
+    "dev": "node dev-server.mjs",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@zip.js/zip.js": "2.7.62"
