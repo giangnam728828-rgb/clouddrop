@@ -6,8 +6,7 @@ const app = document.getElementById('app');
 const state = {
   token: '',
   data: null,
-  aborter: null,
-  zipping: false,
+  ui: null,
 };
 
 // ---------------- 基础工具 ----------------
@@ -114,9 +113,9 @@ function renderShare() {
   const { share, files } = state.data;
   app.replaceChildren();
 
-  // 头部卡片
   const head = el('section', 'card');
   head.appendChild(el('h1', null, share.title || '共享文件'));
+
   const meta = el('div', 'meta');
   meta.appendChild(el('span', 'badge', `${share.fileCount} 个文件`));
   meta.appendChild(el('span', 'badge', formatBytes(share.totalBytes)));
@@ -125,35 +124,42 @@ function renderShare() {
   head.appendChild(meta);
 
   const actions = el('div', 'actions');
-  const zipBtn = el('button', 'btn primary', '⬇  全部下载（ZIP）');
-  zipBtn.onclick = () => buildZip(zipBtn);
+  const primary = el(
+    'a',
+    'btn primary',
+    files.length === 1 ? '⬇ 直接下载原文件' : `查看 ${files.length} 个文件`,
+  );
+  if (files.length === 1) {
+    // A single shared package is already the original file. Do not download it,
+    // fetch it again and wrap it in a second ZIP inside the browser.
+    primary.href = downloadUrl(files[0].id);
+  } else {
+    // Multi-file shares open as a browsable file list; each item downloads directly.
+    primary.href = '#shared-files';
+  }
+  primary.rel = 'noopener';
+
   const copyBtn = el('button', 'btn', '🔗 复制分享链接');
+  copyBtn.type = 'button';
   copyBtn.onclick = () => copyLink(copyBtn);
-  actions.appendChild(zipBtn);
+  actions.appendChild(primary);
   actions.appendChild(copyBtn);
   head.appendChild(actions);
-
-  const progressWrap = el('div', 'progress');
-  const progressBar = el('i');
-  progressWrap.appendChild(progressBar);
-  progressWrap.style.display = 'none';
-  head.appendChild(progressWrap);
 
   const notice = el('div', 'notice');
   notice.style.display = 'none';
   head.appendChild(notice);
-
   app.appendChild(head);
 
-  // 文件列表
   const listCard = el('section', 'card');
+  listCard.id = 'shared-files';
   listCard.appendChild(el('h2', null, '文件'));
   const list = el('div', 'list');
-  files.forEach((f) => list.appendChild(renderFile(f)));
+  files.forEach((file) => list.appendChild(renderFile(file)));
   listCard.appendChild(list);
   app.appendChild(listCard);
 
-  state.ui = { zipBtn, copyBtn, progressWrap, progressBar, notice };
+  state.ui = { copyBtn, notice };
 }
 
 function renderFile(file) {
@@ -167,24 +173,14 @@ function renderFile(file) {
   body.appendChild(sub);
   row.appendChild(body);
 
-  const btn = el('button', 'btn', '下载');
-  btn.onclick = () => {
-    btn.disabled = true;
-    btn.textContent = '开始…';
-    // 交给浏览器原生下载管理器（支持断点续传与大文件）
-    const a = document.createElement('a');
-    a.href = downloadUrl(file.id);
-    a.rel = 'noopener';
-    a.download = file.name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => {
-      btn.disabled = false;
-      btn.textContent = '下载';
-    }, 1500);
-  };
-  row.appendChild(btn);
+  // Use a real navigation link. The API responds with a redirect to the original
+  // object and Content-Disposition: attachment; this works better on mobile than
+  // scripting a temporary cross-origin <a download> click.
+  const link = el('a', 'btn', '下载原文件');
+  link.href = downloadUrl(file.id);
+  link.rel = 'noopener';
+  link.setAttribute('aria-label', `下载 ${file.name}`);
+  row.appendChild(link);
   return row;
 }
 
@@ -273,209 +269,6 @@ async function load() {
   }
 }
 
-// ---------------- ZIP64 流式打包 ----------------
-
-let zipModulePromise = null;
-
-function loadZipJs() {
-  if (window.zip) return Promise.resolve(window.zip);
-  if (zipModulePromise) return zipModulePromise;
-  zipModulePromise = new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = '/vendor/zip.min.js';
-    s.async = true;
-    s.onload = () => (window.zip ? resolve(window.zip) : reject(new Error('ZIPJS_NO_GLOBAL')));
-    s.onerror = () => reject(new Error('ZIPJS_LOAD_FAILED'));
-    document.head.appendChild(s);
-  });
-  return zipModulePromise;
-}
-
-/** 顺序流式 Reader：每个文件只发一次 HTTP 请求，内存恒定 */
-class FetchStreamReader extends (window.zip ? window.zip.Reader : Object) {
-  constructor(url, size) {
-    super();
-    this.url = url;
-    this.size = size;
-    this.pos = 0;
-    this.buffer = new Uint8Array(0);
-    this.streamReader = null;
-    this.received = 0;
-  }
-
-  async init() {
-    const res = await fetch(this.url, { cache: 'no-store' });
-    if (!res.ok) throw new Error('HTTP_' + res.status);
-    if (!res.body) throw new Error('STREAM_UNSUPPORTED');
-    this.streamReader = res.body.getReader();
-    this.initialized = true;
-    return this;
-  }
-
-  async readUint8Array(offset, length) {
-    if (offset !== this.pos) throw new Error('NON_SEQUENTIAL_READ');
-    const out = new Uint8Array(length);
-    let filled = 0;
-    while (filled < length) {
-      if (this.buffer.length === 0) {
-        const { done, value } = await this.streamReader.read();
-        if (done) break;
-        this.buffer = value;
-      }
-      const take = Math.min(length - filled, this.buffer.length);
-      out.set(this.buffer.subarray(0, take), filled);
-      this.buffer = this.buffer.subarray(take);
-      filled += take;
-      this.received += take;
-    }
-    this.pos += filled;
-    return filled === length ? out : out.subarray(0, filled);
-  }
-}
-
-function uniqueEntryName(name, used) {
-  const safe = String(name || 'file').replace(/[\\/\u0000-\u001f]/g, '_') || 'file';
-  if (!used.has(safe)) {
-    used.add(safe);
-    return safe;
-  }
-  const dot = safe.lastIndexOf('.');
-  const base = dot > 0 ? safe.slice(0, dot) : safe;
-  const ext = dot > 0 ? safe.slice(dot) : '';
-  let i = 2;
-  let candidate = `${base} (${i})${ext}`;
-  while (used.has(candidate)) {
-    i++;
-    candidate = `${base} (${i})${ext}`;
-  }
-  used.add(candidate);
-  return candidate;
-}
-
-function zipDisplayName() {
-  const title = (state.data && state.data.share && state.data.share.title) || 'clouddrop';
-  const safe = String(title).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 80);
-  const date = new Date().toISOString().slice(0, 10);
-  return `${safe || 'clouddrop'}-${date}.zip`;
-}
-
-const IN_MEMORY_LIMIT = 100 * 1024 * 1024; // 没有流式保存能力时，最多 100MB 走内存
-
-async function buildZip(btn) {
-  if (state.zipping) return;
-  const files = state.data.files;
-  const total = state.data.share.totalBytes;
-  const ui = state.ui;
-
-  state.zipping = true;
-  btn.disabled = true;
-  const originalLabel = btn.textContent;
-  btn.textContent = '打包中…';
-  ui.progressWrap.style.display = 'block';
-  ui.progressBar.style.width = '0%';
-  showNotice('正在本地流式打包，不会上传到服务器。', 'ok');
-
-  let zipMod;
-  try {
-    zipMod = await loadZipJs();
-  } catch {
-    btn.textContent = originalLabel;
-    btn.disabled = false;
-    state.zipping = false;
-    ui.progressWrap.style.display = 'none';
-    showNotice('打包组件加载失败，请改用逐个下载。', 'error');
-    return;
-  }
-
-  const canStreamSave = typeof window.showSaveFilePicker === 'function';
-  let writable = null;
-  let useMemory = false;
-
-  if (canStreamSave) {
-    try {
-      const handle = await window.showSaveFilePicker({
-        suggestedName: zipDisplayName(),
-        types: [{ description: 'ZIP 压缩包', accept: { 'application/zip': ['.zip'] } }],
-      });
-      writable = await handle.createWritable();
-    } catch (e) {
-      // 用户取消
-      btn.textContent = originalLabel;
-      btn.disabled = false;
-      state.zipping = false;
-      ui.progressWrap.style.display = 'none';
-      return;
-    }
-  } else if (total <= IN_MEMORY_LIMIT) {
-    useMemory = true;
-  } else {
-    btn.textContent = originalLabel;
-    btn.disabled = false;
-    state.zipping = false;
-    ui.progressWrap.style.display = 'none';
-    showNotice(
-      `当前浏览器不支持大文件流式保存（总大小 ${formatBytes(total)}）。请改用每个文件右侧的“下载”按钮，或换用 Chrome / Edge 桌面版。`,
-      'error',
-    );
-    return;
-  }
-
-  const aborter = new AbortController();
-  state.aborter = aborter;
-
-  try {
-    const target = useMemory ? new zipMod.BlobWriter('application/zip') : writable;
-    const zipWriter = new zipMod.ZipWriter(target, { zip64: true });
-    const used = new Set();
-    let done = 0;
-
-    for (const f of files) {
-      const entry = uniqueEntryName(f.name, used);
-      const reader = new FetchStreamReader(downloadUrl(f.id), f.sizeBytes);
-      await zipWriter.add(entry, reader, {
-        zip64: true,
-        signal: aborter.signal,
-        onprogress: (loaded) => {
-          const pct = total > 0 ? Math.min(99, Math.round(((done + Math.min(loaded, f.sizeBytes)) / total) * 100)) : 0;
-          ui.progressBar.style.width = pct + '%';
-          btn.textContent = `打包中… ${pct}%`;
-        },
-      });
-      done += f.sizeBytes;
-      ui.progressBar.style.width = Math.min(99, Math.round((done / total) * 100)) + '%';
-    }
-
-    const result = await zipWriter.close();
-    ui.progressBar.style.width = '100%';
-
-    if (useMemory && result instanceof Blob) {
-      const url = URL.createObjectURL(result);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = zipDisplayName();
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    }
-    showNotice(`打包完成：${files.length} 个文件，${formatBytes(total)}。`, 'ok');
-    btn.textContent = '✅ 已打包';
-  } catch (e) {
-    if (String(e && e.name) === 'AbortError' || aborter.signal.aborted) {
-      showNotice('已取消打包。', 'error');
-    } else {
-      showNotice(`打包失败：${String((e && e.message) || e)}。可改用逐个下载。`, 'error');
-    }
-    btn.textContent = originalLabel;
-    ui.progressWrap.style.display = 'none';
-  } finally {
-    state.zipping = false;
-    state.aborter = null;
-    setTimeout(() => {
-      btn.disabled = false;
-      if (btn.textContent === '打包中…') btn.textContent = originalLabel;
-    }, 2500);
-  }
-}
+// 分享页只展示文件清单，并通过原始下载链接直连对象存储。
 
 load();
