@@ -141,6 +141,60 @@ test('公开分享下载支持 inline 预签名，用于 ZIP 在线预览', asyn
   });
 });
 
+
+test('ZIP inline 预览由 Worker 代理 Range 字节流，不再要求浏览器访问 B2 CORS', async () => {
+  await withEnv(async (env) => {
+    const token = 'ProxyRangePreviewToken_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const tokenHash = await hashToken(token);
+    await env.DB.prepare(
+      "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
+        "VALUES ('col_proxy_range', ?1, 'proxy range', ?2, NULL, NULL, 'active')",
+    ).bind(tokenHash, Date.now()).run();
+    await insertReadyFile(env, { id: 'file_proxy_range', collectionId: 'col_proxy_range', name: 'bundle.zip' });
+
+    const originalFetch = globalThis.fetch;
+    let upstreamRequest;
+    globalThis.fetch = async (url, init) => {
+      upstreamRequest = { url: String(url), headers: new Headers(init?.headers) };
+      return new Response(new Uint8Array([1, 2, 3]), {
+        status: 206,
+        headers: {
+          'content-type': 'application/zip',
+          'content-length': '3',
+          'content-range': 'bytes 0-2/10',
+          'accept-ranges': 'bytes',
+        },
+      });
+    };
+    try {
+      const response = await handlePublicDownload(
+        new Request('https://api.example.test/api/public/share/' + token + '/files/file_proxy_range/download?inline=1', {
+          headers: { range: 'bytes=0-2' },
+        }),
+        env,
+        token,
+        'file_proxy_range',
+      );
+      assert.equal(response.status, 206);
+      assert.equal(response.headers.get('content-range'), 'bytes 0-2/10');
+      assert.equal(response.headers.get('accept-ranges'), 'bytes');
+      assert.match(response.headers.get('content-disposition'), /^inline;/);
+      assert.equal(upstreamRequest.headers.get('range'), 'bytes=0-2');
+      assert.match(upstreamRequest.url, /^https:\/\/s3\.us-east-005\.backblazeb2\.com\//);
+      assert.deepEqual(Array.from(new Uint8Array(await response.arrayBuffer())), [1, 2, 3]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }, {
+    DEV_LOCAL_R2: '0',
+    B2_ENDPOINT: 'https://s3.us-east-005.backblazeb2.com',
+    B2_REGION: 'us-east-005',
+    B2_ACCESS_KEY_ID: 'test-access-key',
+    B2_SECRET_ACCESS_KEY: 'test-secret-key',
+    B2_BUCKET_NAME: 'clouddrop-files',
+  });
+});
+
 test('常规公开下载仍保持 attachment，不影响原下载行为', async () => {
   await withEnv(async (env) => {
     const token = 'AttachmentPreviewToken_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
