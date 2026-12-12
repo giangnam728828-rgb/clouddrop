@@ -69,8 +69,8 @@ test('ZIP share HTML and JSON include actual nested entries and direct content U
     ok: true,
     archive: { id: 'archive_1', name: 'pet-assets.zip', entryCount: 2 },
     entries: [
-      { id: '0', path: '说明/素材说明.md', directory: false, sizeBytes: 100, readable: true, url: 'https://api.example.test/entry/0' },
-      { id: '1', path: '立绘/角色.png', directory: false, sizeBytes: 3996, readable: true, url: 'https://api.example.test/entry/1' },
+      { id: '0', path: '说明/素材说明.md', directory: false, sizeBytes: 100, readable: true, url: 'https://api.example.test/entry/0', textUrl: 'https://api.example.test/entry/0?format=text' },
+      { id: '1', path: '立绘/角色.png', directory: false, sizeBytes: 3996, readable: true, url: 'https://api.example.test/entry/1', textUrl: null },
     ],
   };
   globalThis.fetch = async (url) => String(url).includes('/archives/archive_1/manifest')
@@ -89,7 +89,8 @@ test('ZIP share HTML and JSON include actual nested entries and direct content U
     const jsonResponse = await onRequestGet(makeContext('https://clouddrop-2oy.pages.dev/s/' + token + '?format=json'));
     const body = await jsonResponse.json();
     assert.equal(body.archives.archive_1.entries.length, 2);
-    assert.equal(body.archives.archive_1.entries[1].url, 'https://api.example.test/entry/1');
+    assert.equal(body.archives.archive_1.entries[1].url, 'https://clouddrop-2oy.pages.dev/entry/1');
+    assert.equal(body.archives.archive_1.entries[0].textUrl, 'https://clouddrop-2oy.pages.dev/entry/0?format=text');
   } finally {
     globalThis.fetch = originalFetch;
   }
