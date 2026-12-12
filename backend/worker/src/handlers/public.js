@@ -1,5 +1,5 @@
 // 公开访问：分享页元数据 + 文件下载；ZIP 在线预览由 Worker 同源代理字节流。
-import { getObjectRange, isLocalMode, presignDownloadUrl } from '../r2.js';
+import { getObjectBytes, isLocalMode, presignDownloadUrl } from '../r2.js';
 import { readZipDirectory, readZipEntry } from '../zip.js';
 import { fail, json, now, ok } from '../util.js';
 import { extOf } from './files.js';
@@ -83,15 +83,23 @@ async function loadArchive(env, token, fileId) {
   if (!/\.zip$/i.test(file.original_name || '')) return { error: fail('NOT_A_ZIP', '这个文件不是 ZIP 压缩包', 415) };
   const size = Number(file.size_bytes || 0);
   if (!Number.isSafeInteger(size) || size < 22) return { error: fail('INVALID_ZIP', 'ZIP 文件大小无效', 422) };
+  // Read the archive once through the authenticated Worker-to-B2 request.
+  // This deliberately avoids presigned Range GETs, which have produced
+  // SignatureDoesNotMatch on this bucket. The archive is capped at 64 MiB.
+  let archiveBytes;
+  if (isLocalMode(env)) {
+    const obj = await env.BUCKET.get(file.object_key);
+    if (!obj) throw new Error('ZIP_OBJECT_MISSING');
+    archiveBytes = new Uint8Array(await obj.arrayBuffer());
+  } else {
+    archiveBytes = await getObjectBytes(env, file.object_key, 64 * 1024 * 1024);
+  }
+  if (archiveBytes.byteLength !== size) throw new Error('ZIP_OBJECT_LENGTH_MISMATCH');
   const readRange = async (start, end) => {
-    if (isLocalMode(env)) {
-      const obj = await env.BUCKET.get(file.object_key, { range: { offset: start, length: end - start + 1 } });
-      if (!obj) throw new Error('ZIP_OBJECT_MISSING');
-      const bytes = new Uint8Array(await obj.arrayBuffer());
-      if (bytes.byteLength !== end - start + 1) throw new Error('ZIP_RANGE_LENGTH_MISMATCH');
-      return bytes;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end >= archiveBytes.length) {
+      throw new Error('ZIP_RANGE_INVALID');
     }
-    return getObjectRange(env, file.object_key, start, end);
+    return archiveBytes.slice(start, end + 1);
   };
   return { file, readRange, size };
 }
