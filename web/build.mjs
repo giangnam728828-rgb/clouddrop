@@ -20,7 +20,7 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(path.join(dist, 'vendor'), { recursive: true });
 await cp(src, dist, { recursive: true });
 
-// 只有 /s/* 需要 Pages Function 注入路由密钥；其余静态资源继续走 CDN。
+// 只让分享页和公开分享 API 经过 Pages Functions；其余静态资源继续走 CDN。
 await writeFile(
   path.join(dist, '_routes.json'),
   JSON.stringify({ version: 1, include: ['/s/*', '/api/public/share/*'], exclude: [] }, null, 2) + '\n',
