@@ -61,6 +61,8 @@ jobs:
         working-directory: web
         run: |
           npm ci --no-audit --no-fund
+          npm test
+          node --check src/assets/share.js
           npm run build
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
