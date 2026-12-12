@@ -23,7 +23,7 @@ await cp(src, dist, { recursive: true });
 // 只有 /s/* 需要 Pages Function 注入路由密钥；其余静态资源继续走 CDN。
 await writeFile(
   path.join(dist, '_routes.json'),
-  JSON.stringify({ version: 1, include: ['/s/*'], exclude: [] }, null, 2) + '\n',
+  JSON.stringify({ version: 1, include: ['/s/*', '/api/public/share/*'], exclude: [] }, null, 2) + '\n',
 );
 
 let vendored = false;
