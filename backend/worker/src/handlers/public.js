@@ -1,5 +1,6 @@
 // 公开访问：分享页元数据 + 文件下载；ZIP 在线预览由 Worker 同源代理字节流。
-import { isLocalMode, presignDownloadUrl } from '../r2.js';
+import { getObjectRange, isLocalMode, presignDownloadUrl } from '../r2.js';
+import { readZipDirectory, readZipEntry } from '../zip.js';
 import { fail, json, now, ok } from '../util.js';
 import { extOf } from './files.js';
 import { hashToken } from './uploads.js';
@@ -66,6 +67,103 @@ export async function handlePublicShare(env, token) {
     200,
     { 'cache-control': 'no-store' },
   );
+}
+
+
+async function loadArchive(env, token, fileId) {
+  const { col, error } = await loadShare(env, token);
+  if (error) return { error };
+  const file = await env.DB.prepare(
+    "SELECT id, object_key, original_name, mime_type, size_bytes, expires_at, status FROM files WHERE id = ?1 AND collection_id = ?2",
+  ).bind(fileId, col.id).first();
+  if (!file) return { error: fail('FILE_NOT_FOUND', '压缩包不存在或不属于该分享', 404) };
+  if (file.status !== 'ready') return { error: fail('FILE_NOT_READY', '文件尚未上传完成', 409) };
+  if (file.expires_at !== null && file.expires_at !== undefined && file.expires_at <= now()) {
+    return { error: fail('FILE_EXPIRED', '该文件已过期', 410) };
+  }
+  if (!/\.zip$/i.test(file.original_name || '')) return { error: fail('NOT_A_ZIP', '这个文件不是 ZIP 压缩包', 415) };
+  const size = Number(file.size_bytes || 0);
+  if (!Number.isSafeInteger(size) || size < 22) return { error: fail('INVALID_ZIP', 'ZIP 文件大小无效', 422) };
+  const readRange = async (start, end) => {
+    if (isLocalMode(env)) {
+      const obj = await env.BUCKET.get(file.object_key, { range: { offset: start, length: end - start + 1 } });
+      if (!obj) throw new Error('ZIP_OBJECT_MISSING');
+      const bytes = new Uint8Array(await obj.arrayBuffer());
+      if (bytes.byteLength !== end - start + 1) throw new Error('ZIP_RANGE_LENGTH_MISMATCH');
+      return bytes;
+    }
+    return getObjectRange(env, file.object_key, start, end);
+  };
+  return { file, readRange, size };
+}
+
+function archiveEntryMime(name) {
+  const ext = String(name || '').split('.').pop().toLowerCase();
+  const types = {
+    txt: 'text/plain; charset=utf-8', md: 'text/markdown; charset=utf-8', markdown: 'text/markdown; charset=utf-8',
+    json: 'application/json; charset=utf-8', xml: 'application/xml; charset=utf-8', csv: 'text/csv; charset=utf-8',
+    yaml: 'text/plain; charset=utf-8', yml: 'text/plain; charset=utf-8', log: 'text/plain; charset=utf-8',
+    html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8',
+    js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg',
+    jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp',
+    pdf: 'application/pdf', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime',
+    mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac',
+  };
+  return types[ext] || 'application/octet-stream';
+}
+
+// GET /api/public/share/:token/archives/:fileId/manifest
+export async function handlePublicArchiveManifest(request, env, token, fileId) {
+  try {
+    const loaded = await loadArchive(env, token, fileId);
+    if (loaded.error) return loaded.error;
+    const entries = await readZipDirectory(loaded.size, loaded.readRange);
+    const base = new URL(request.url);
+    const entryBase = \`/api/public/share/\${encodeURIComponent(token)}/archives/\${encodeURIComponent(fileId)}/entries\`;
+    const publicEntries = entries.map((entry) => ({
+      id: entry.id,
+      path: entry.name,
+      name: entry.name.split('/').filter(Boolean).pop() || entry.name,
+      directory: entry.directory,
+      compressedSize: entry.compressedSize,
+      sizeBytes: entry.uncompressedSize,
+      compression: entry.method === 0 ? 'stored' : entry.method === 8 ? 'deflate' : 'unsupported',
+      encrypted: entry.encrypted,
+      readable: !entry.directory && !entry.encrypted && (entry.method === 0 || entry.method === 8) && entry.uncompressedSize <= 64 * 1024 * 1024,
+      url: entry.directory ? null : new URL(\`\${entryBase}/\${entry.id}\`, base).toString(),
+    }));
+    return ok({
+      archive: { id: loaded.file.id, name: loaded.file.original_name, sizeBytes: loaded.size, entryCount: entries.length },
+      entries: publicEntries,
+    }, 200, { 'cache-control': 'no-store' });
+  } catch (error) {
+    return fail('ZIP_DIRECTORY_READ_FAILED', String(error?.message || error), 422);
+  }
+}
+
+// GET /api/public/share/:token/archives/:fileId/entries/:entryId
+export async function handlePublicArchiveEntry(request, env, token, fileId, entryId) {
+  try {
+    const index = Number(entryId);
+    if (!Number.isSafeInteger(index) || index < 0 || index > 100000) return fail('INVALID_ENTRY_ID', 'ZIP 条目编号无效', 400);
+    const loaded = await loadArchive(env, token, fileId);
+    if (loaded.error) return loaded.error;
+    const entries = await readZipDirectory(loaded.size, loaded.readRange);
+    const entry = entries[index];
+    if (!entry || entry.id !== String(index)) return fail('ENTRY_NOT_FOUND', 'ZIP 条目不存在', 404);
+    const bytes = await readZipEntry(entry, loaded.readRange);
+    const headers = {
+      'content-type': archiveEntryMime(entry.name),
+      'content-length': String(bytes.byteLength),
+      'content-disposition': \`inline; filename*=UTF-8''\${encodeURIComponent(entry.name.split('/').pop() || 'file')}\`,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'access-control-allow-origin': '*',
+    };
+    return new Response(bytes, { status: 200, headers });
+  } catch (error) {
+    return fail('ZIP_ENTRY_READ_FAILED', String(error?.message || error), 422);
+  }
 }
 
 // GET /api/public/share/:token/files/:fileId/download
