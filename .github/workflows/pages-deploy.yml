@@ -221,6 +221,15 @@ jobs:
             exit 1
           fi
 
+          # Verify the explicit Pages proxy route reaches the Worker, not a static 404.
+          proxy_status="$(curl --silent --show-error --output "$RUNNER_TEMP/pages-proxy.json" --write-out '%{http_code}' "$PAGES_BASE_URL/api/public/share/smoke-check-not-a-real-token/archives/not-a-real-file/manifest")"
+          if [ "$proxy_status" != "404" ] || ! grep -q '"SHARE_NOT_FOUND"' "$RUNNER_TEMP/pages-proxy.json"; then
+            echo "::error::Pages public-share proxy did not reach the Worker (HTTP $proxy_status)"
+            cat "$RUNNER_TEMP/pages-proxy.json" || true
+            exit 1
+          fi
+          echo "Pages public-share proxy route reached Worker successfully."
+
           echo "Pages production smoke checks passed: $PAGES_BASE_URL"
 
       - name: 部署摘要
