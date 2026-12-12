@@ -151,8 +151,42 @@ export async function handlePublicArchiveEntry(request, env, token, fileId, entr
     const entry = entries[index];
     if (!entry || entry.id !== String(index)) return fail('ENTRY_NOT_FOUND', 'ZIP 条目不存在', 404);
     const bytes = await readZipEntry(entry, loaded.readRange);
+    const mimeType = archiveEntryMime(entry.name);
+    const format = new URL(request.url).searchParams.get('format');
+    if (format === 'ai') {
+      const ext = String(entry.name || '').split('.').pop().toLowerCase();
+      const textExtensions = new Set([
+        'txt', 'md', 'markdown', 'json', 'xml', 'csv', 'yaml', 'yml', 'log',
+        'html', 'htm', 'css', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'java', 'kt',
+        'gradle', 'properties', 'toml', 'ini', 'sh', 'bat', 'py', 'sql', 'svg',
+      ]);
+      if (textExtensions.has(ext)) {
+        const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+        return ok({
+          file: { name: entry.name, mimeType, sizeBytes: bytes.byteLength },
+          encoding: 'utf-8',
+          content: text,
+        }, { 'cache-control': 'no-store' });
+      }
+      if (bytes.byteLength > 16 * 1024 * 1024) {
+        return fail('AI_INLINE_TOO_LARGE', '该文件超过 16 MB，不适合内嵌到 JSON；请使用原始文件 URL 分段读取', 413, {
+          sizeBytes: bytes.byteLength,
+          rawUrl: new URL(request.url).toString().replace(/[?&]format=ai(?:&|$)/, ''),
+        });
+      }
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)));
+      }
+      return ok({
+        file: { name: entry.name, mimeType, sizeBytes: bytes.byteLength },
+        encoding: 'base64',
+        content: btoa(binary),
+      }, { 'cache-control': 'no-store' });
+    }
     const headers = {
-      'content-type': archiveEntryMime(entry.name),
+      'content-type': mimeType,
       'content-length': String(bytes.byteLength),
       'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(entry.name.split('/').pop() || 'file')}`,
       'cache-control': 'no-store',
