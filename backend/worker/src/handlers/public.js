@@ -138,6 +138,9 @@ export async function handlePublicArchiveManifest(request, env, token, fileId) {
       encrypted: entry.encrypted,
       readable: !entry.directory && !entry.encrypted && (entry.method === 0 || entry.method === 8) && entry.uncompressedSize <= 64 * 1024 * 1024,
       url: entry.directory ? null : new URL(`${entryBase}/${entry.id}`, base).toString(),
+      textUrl: !entry.directory && /\\.(?:txt|md|markdown|json|xml|csv|yaml|yml|log|html|htm|css|js|mjs|ts|tsx|jsx|java|kt|gradle|properties|toml|ini|sh|bat|py|sql|svg)$/i.test(entry.name)
+        ? new URL(`${entryBase}/${entry.id}?format=text`, base).toString()
+        : null,
     }));
     return ok({
       archive: { id: loaded.file.id, name: loaded.file.original_name, sizeBytes: loaded.size, entryCount: entries.length },
@@ -161,14 +164,28 @@ export async function handlePublicArchiveEntry(request, env, token, fileId, entr
     const bytes = await readZipEntry(entry, loaded.readRange);
     const mimeType = archiveEntryMime(entry.name);
     const format = new URL(request.url).searchParams.get('format');
-    if (format === 'ai') {
-      const ext = String(entry.name || '').split('.').pop().toLowerCase();
-      const textExtensions = new Set([
-        'txt', 'md', 'markdown', 'json', 'xml', 'csv', 'yaml', 'yml', 'log',
-        'html', 'htm', 'css', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'java', 'kt',
-        'gradle', 'properties', 'toml', 'ini', 'sh', 'bat', 'py', 'sql', 'svg',
-      ]);
-      if (textExtensions.has(ext)) {
+    const ext = String(entry.name || '').split('.').pop().toLowerCase();
+    const textExtensions = new Set([
+      'txt', 'md', 'markdown', 'json', 'xml', 'csv', 'yaml', 'yml', 'log',
+      'html', 'htm', 'css', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'java', 'kt',
+      'gradle', 'properties', 'toml', 'ini', 'sh', 'bat', 'py', 'sql', 'svg',
+    ]);
+    if (format === 'text') {
+      if (!textExtensions.has(ext)) return fail('ENTRY_NOT_TEXT', '该条目不是受支持的文本文件', 415);
+      const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+      return new Response(text, {
+        status: 200,
+        headers: {
+          'content-type': 'text/plain; charset=utf-8',
+          'content-length': String(bytes.byteLength),
+          'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(entry.name.split('/').pop() || 'text.txt')}`,
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          'access-control-allow-origin': '*',
+        },
+      });
+    }
+    if (format === 'ai') {      if (textExtensions.has(ext)) {
         const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
         return ok({
           file: { name: entry.name, mimeType, sizeBytes: bytes.byteLength },
