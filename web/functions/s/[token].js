@@ -135,3 +135,5 @@ export async function onRequestGet({ request, env, params }) {
   headers.set('x-content-type-options', 'nosniff');
   return new Response(html, { status: 200, headers });
 }
+
+// ZIP entry links are rewritten to the same-origin Pages proxy in server-rendered HTML.
