@@ -77,6 +77,16 @@ export async function onRequestGet({ request, env, params }) {
     payload.archiveErrors = archiveErrors;
   }
   if (url.searchParams.get('format') === 'json') {
+    // Keep machine-readable links on Pages so readers use the deployed same-origin proxy.
+    for (const archive of Object.values(payload?.archives || {})) {
+      for (const entry of archive?.entries || []) {
+        for (const field of ['url', 'textUrl']) {
+          if (!entry[field]) continue;
+          const target = new URL(entry[field], url.origin);
+          entry[field] = url.origin + target.pathname + target.search;
+        }
+      }
+    }
     return jsonResponse(apiResponse, payload || { ok: false, error: { code: 'BAD_RESPONSE', message: '分享服务返回了无效数据' } });
   }
 
