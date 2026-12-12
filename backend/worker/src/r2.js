@@ -213,6 +213,27 @@ export async function presignPartUrl(env, key, uploadId, partNumber) {
   });
 }
 
+/** 从 B2 对象读取闭区间字节范围，供 ZIP 中央目录和单文件按需提取使用。 */
+export async function getObjectRange(env, key, start, end) {
+  const first = Number(start);
+  const last = Number(end);
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 0 || last < first) {
+    throw new Error('INVALID_OBJECT_RANGE');
+  }
+  const response = await s3Fetch(env, {
+    method: 'GET',
+    key,
+    headers: { range: `bytes=${first}-${last}` },
+  });
+  if (response.status !== 206) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`OBJECT_RANGE_FAILED ${response.status} ${detail.slice(0, 160)}`);
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength !== last - first + 1) throw new Error('OBJECT_RANGE_LENGTH_MISMATCH');
+  return bytes;
+}
+
 /** 生成下载的预签名 URL（1 小时） */
 export async function presignDownloadUrl(env, key, fileName, inline) {
   if (isLocalMode(env)) return null;
