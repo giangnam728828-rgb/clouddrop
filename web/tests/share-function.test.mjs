@@ -58,7 +58,7 @@ test('share route exposes a machine-readable JSON manifest', async () => {
   }
 });
 
-test('ZIP share HTML and JSON include actual nested entries and direct content URLs', async () => {
+test('ZIP share HTML does not block on archive extraction; JSON request loads direct content URLs', async () => {
   const originalFetch = globalThis.fetch;
   const zipPayload = {
     ok: true,
@@ -73,18 +73,19 @@ test('ZIP share HTML and JSON include actual nested entries and direct content U
       { id: '1', path: '立绘/角色.png', directory: false, sizeBytes: 3996, readable: true, url: 'https://api.example.test/entry/1', textUrl: null },
     ],
   };
-  globalThis.fetch = async (url) => String(url).includes('/archives/archive_1/manifest')
-    ? Response.json(archivePayload)
-    : Response.json(zipPayload);
+  const requested = [];
+  globalThis.fetch = async (url) => {
+    requested.push(String(url));
+    return String(url).includes('/archives/archive_1/manifest')
+      ? Response.json(archivePayload)
+      : Response.json(zipPayload);
+  };
   try {
     const htmlResponse = await onRequestGet(makeContext('https://clouddrop-2oy.pages.dev/s/' + token));
     const html = await htmlResponse.text();
-    assert.match(html, /ZIP 内部文件（2 项）/);
-    assert.ok(html.includes('说明/素材说明.md'));
-    assert.ok(html.includes('立绘/角色.png'));
-    assert.match(html, /直接读取文件内容/);
-    assert.match(html, /纯文本直读/);
-    assert.match(html, /format=text/);
+    assert.match(html, /在线读取\/预览/);
+    assert.doesNotMatch(html, /ZIP 内部文件/);
+    assert.equal(requested.length, 1, 'ordinary share HTML must not trigger a full ZIP manifest read');
 
     const jsonResponse = await onRequestGet(makeContext('https://clouddrop-2oy.pages.dev/s/' + token + '?format=json'));
     const body = await jsonResponse.json();
