@@ -522,6 +522,21 @@ export async function handlePublicDownload(request, env, token, fileId, ctx) {
     const headers = new Headers();
     const range = request.headers.get('range');
     const ifRange = request.headers.get('if-range');
+    if (range && !ifRange) {
+      const parsedRange = parseSingleByteRange(range, Number(file.size_bytes || 0));
+      if (parsedRange) {
+        const bytes = await getObjectRange(env, file.object_key, parsedRange.start, parsedRange.end);
+        return publicDownloadResponse(new Response(bytes, {
+          status: 206,
+          headers: {
+            'content-type': file.mime_type || 'application/octet-stream',
+            'content-length': String(bytes.byteLength),
+            'content-range': `bytes ${parsedRange.start}-${parsedRange.end}/${Number(file.size_bytes || 0)}`,
+            'accept-ranges': 'bytes',
+          },
+        }), file, true, 'BYPASS');
+      }
+    }
     if (range) headers.set('range', range);
     if (ifRange) headers.set('if-range', ifRange);
     const upstream = await fetch(url, { method: 'GET', headers, redirect: 'follow' });
