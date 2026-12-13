@@ -264,7 +264,7 @@ export async function getObjectRange(env, key, start, end) {
     throw new Error(`OBJECT_RANGE_FAILED ${response.status} ${detail.slice(0, 160)}`);
   }
   const contentRange = response.headers.get('content-range') || '';
-  const match = /^bytes (\\d+)-(\\d+)\\/(\\d+|\\*)$/i.exec(contentRange);
+  const match = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(contentRange);
   if (match && (Number(match[1]) !== first || Number(match[2]) !== last)) {
     await response.body?.cancel();
     throw new Error('OBJECT_RANGE_HEADER_MISMATCH');
