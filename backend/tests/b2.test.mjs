@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { b2Config, presignPartUrl, presignDownloadUrl, completeMultipart } from '../worker/src/r2.js';
+import { b2Config, presignPartUrl, presignDownloadUrl, completeMultipart, getObjectRange } from '../worker/src/r2.js';
 
 const env = {
   B2_ENDPOINT: 'https://s3.us-east-005.backblazeb2.com',
@@ -69,4 +69,29 @@ test('B2 multipart completion uses the documented XML namespace and raw ETags', 
   assert.match(requestBody, /<CompleteMultipartUpload xmlns="http:\/\/s3\.amazonaws\.com\/doc\/2006-03-01\/">/);
   assert.match(requestBody, /<Part><ETag>etag-one<\/ETag><PartNumber>1<\/PartNumber><\/Part>/);
   assert.match(requestBody, /<Part><ETag>etag-two<\/ETag><PartNumber>2<\/PartNumber><\/Part>/);
+});
+
+
+test('B2 range reads sign the Range header and validate the returned byte range', async () => {
+  const originalFetch = globalThis.fetch;
+  let signedRequest;
+  globalThis.fetch = async (url, init) => {
+    signedRequest = { url: String(url), headers: init.headers };
+    return new Response(new Uint8Array([3, 4, 5]), {
+      status: 206,
+      headers: {
+        'content-range': 'bytes 2-4/10',
+        'content-length': '3',
+      },
+    });
+  };
+  try {
+    const bytes = await getObjectRange(env, 'objects/file_123.bin', 2, 4);
+    assert.deepEqual(Array.from(bytes), [3, 4, 5]);
+    assert.match(signedRequest.url, /^https:\/\/s3\.us-east-005\.backblazeb2\.com\//);
+    assert.equal(signedRequest.headers.range, 'bytes=2-4');
+    assert.match(signedRequest.headers.authorization, /SignedHeaders=[^,]*range/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
