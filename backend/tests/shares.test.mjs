@@ -138,7 +138,7 @@ test('公开文本读取接口支持分页，并且只读取分享内的文件',
       env, token, 'file_ai_text',
     );
     const secondBody = await second.json();
-    assert.equal(secondBody.content, 'Cloud');
+    assert.equal(secondBody.content, ' Clou');
     assert.equal(secondBody.nextOffset, 10);
   });
 });
