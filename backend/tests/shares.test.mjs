@@ -187,6 +187,7 @@ test('公开文件下载使用边缘缓存，Range 命中缓存，撤销分享�
       assert.equal(revoked.status, 410);
     }, {
       DEV_LOCAL_R2: '0',
+      PUBLIC_EDGE_CACHE_ENABLED: '1',
       B2_ENDPOINT: 'https://s3.us-east-005.backblazeb2.com',
       B2_REGION: 'us-east-005',
       B2_BUCKET_NAME: 'clouddrop-files',
