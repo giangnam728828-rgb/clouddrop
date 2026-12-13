@@ -1,5 +1,5 @@
 // 公开访问：分享页元数据 + 文件下载；ZIP 在线预览由 Worker 同源代理字节流。
-import { getObjectBytes, isLocalMode, presignDownloadUrl } from '../r2.js';
+import { getObjectRange, isLocalMode, presignDownloadUrl } from '../r2.js';
 import { readZipDirectory, readZipEntry } from '../zip.js';
 import { fail, json, now, ok } from '../util.js';
 import { extOf } from './files.js';
@@ -21,6 +21,14 @@ async function loadShare(env, token) {
   }
   return { col };
 }
+
+const TEXT_EXTENSIONS = new Set([
+  'txt', 'md', 'markdown', 'json', 'xml', 'csv', 'tsv', 'yaml', 'yml', 'log',
+  'ini', 'conf', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'css', 'html', 'htm',
+  'kt', 'kts', 'java', 'py', 'sh', 'bash', 'toml', 'properties', 'gradle', 'sql', 'svg',
+]);
+
+const ARCHIVE_EXTENSIONS = /\\.(?:zip|apk|jar|docx|xlsx|pptx|odt|ods|odp|epub)$/i;
 
 // GET /api/public/share/:token
 export async function handlePublicShare(env, token) {
@@ -80,26 +88,29 @@ async function loadArchive(env, token, fileId) {
   if (file.expires_at !== null && file.expires_at !== undefined && file.expires_at <= now()) {
     return { error: fail('FILE_EXPIRED', '该文件已过期', 410) };
   }
-  if (!/\.zip$/i.test(file.original_name || '')) return { error: fail('NOT_A_ZIP', '这个文件不是 ZIP 压缩包', 415) };
+  if (!ARCHIVE_EXTENSIONS.test(file.original_name || '')) return { error: fail('NOT_AN_ARCHIVE', '这个文件不是受支持的压缩格式', 415) };
   const size = Number(file.size_bytes || 0);
-  if (!Number.isSafeInteger(size) || size < 22) return { error: fail('INVALID_ZIP', 'ZIP 文件大小无效', 422) };
-  // Read the archive once through the authenticated Worker-to-B2 request.
-  // This deliberately avoids presigned Range GETs, which have produced
-  // SignatureDoesNotMatch on this bucket. The archive is capped at 64 MiB.
-  let archiveBytes;
-  if (isLocalMode(env)) {
-    const obj = await env.BUCKET.get(file.object_key);
-    if (!obj) throw new Error('ZIP_OBJECT_MISSING');
-    archiveBytes = new Uint8Array(await obj.arrayBuffer());
-  } else {
-    archiveBytes = await getObjectBytes(env, file.object_key, 64 * 1024 * 1024);
-  }
-  if (archiveBytes.byteLength !== size) throw new Error('ZIP_OBJECT_LENGTH_MISMATCH');
+  if (!Number.isSafeInteger(size) || size < 22) return { error: fail('INVALID_ARCHIVE', '压缩文件大小无效', 422) };
+
+  // Read only the requested byte ranges. The previous implementation fetched
+  // the entire archive into Worker memory for every manifest/entry request,
+  // which made large ZIP previews slow and expensive.
+  let localBytes = null;
   const readRange = async (start, end) => {
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end >= archiveBytes.length) {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end >= size) {
       throw new Error('ZIP_RANGE_INVALID');
     }
-    return archiveBytes.slice(start, end + 1);
+    if (!isLocalMode(env)) return getObjectRange(env, file.object_key, start, end);
+
+    // Local development uses a filesystem/R2 emulator without ranged reads.
+    // Cache its bytes only for this request; production never takes this path.
+    if (!localBytes) {
+      const obj = await env.BUCKET.get(file.object_key);
+      if (!obj) throw new Error('ZIP_OBJECT_MISSING');
+      localBytes = new Uint8Array(await new Response(obj.body).arrayBuffer());
+      if (localBytes.byteLength !== size) throw new Error('ZIP_OBJECT_LENGTH_MISMATCH');
+    }
+    return localBytes.slice(start, end + 1);
   };
   return { file, readRange, size };
 }
@@ -138,6 +149,7 @@ export async function handlePublicArchiveManifest(request, env, token, fileId) {
       encrypted: entry.encrypted,
       readable: !entry.directory && !entry.encrypted && (entry.method === 0 || entry.method === 8) && entry.uncompressedSize <= 64 * 1024 * 1024,
       url: entry.directory ? null : new URL(`${entryBase}/${entry.id}`, base).toString(),
+      aiUrl: entry.directory || entry.encrypted || entry.uncompressedSize > 16 * 1024 * 1024 ? null : new URL(`${entryBase}/${entry.id}?format=ai`, base).toString(),
       textUrl: !entry.directory && /\.(?:txt|md|markdown|json|xml|csv|yaml|yml|log|html|htm|css|js|mjs|ts|tsx|jsx|java|kt|gradle|properties|toml|ini|sh|bat|py|sql|svg)$/i.test(entry.name)
         ? new URL(`${entryBase}/${entry.id}?format=text`, base).toString()
         : null,
@@ -223,6 +235,103 @@ export async function handlePublicArchiveEntry(request, env, token, fileId, entr
   } catch (error) {
     return fail('ZIP_ENTRY_READ_FAILED', String(error?.message || error), 422);
   }
+}
+
+// GET /api/public/share/:token/files/:fileId/content
+// Bounded UTF-8 content reader for AI and other non-browser clients.
+export async function handlePublicFileContent(request, env, token, fileId) {
+  const { col, error } = await loadShare(env, token);
+  if (error) return error;
+
+  const file = await env.DB.prepare(
+    "SELECT id, object_key, original_name, mime_type, size_bytes, expires_at, status FROM files WHERE id = ?1 AND collection_id = ?2",
+  ).bind(fileId, col.id).first();
+  if (!file) return fail('FILE_NOT_FOUND', '文件不存在或不属于该分享', 404);
+  if (file.status !== 'ready') return fail('FILE_NOT_READY', '文件尚未上传完成', 409);
+  if (file.expires_at !== null && file.expires_at !== undefined && file.expires_at <= now()) {
+    return fail('FILE_EXPIRED', '该文件已过期', 410);
+  }
+
+  const ext = extOf(file.original_name).toLowerCase();
+  if (!TEXT_EXTENSIONS.has(ext)) {
+    return fail('CONTENT_NOT_TEXT', '该文件不是支持直接读取的 UTF-8 文本格式；请使用 inlineUrl 读取原始文件', 415, {
+      inlineUrl: new URL(`/api/public/share/${encodeURIComponent(token)}/files/${encodeURIComponent(fileId)}/download?inline=1`, request.url).toString(),
+    });
+  }
+
+  const url = new URL(request.url);
+  const size = Number(file.size_bytes || 0);
+  const offsetRaw = url.searchParams.get('offset') || '0';
+  const limitRaw = url.searchParams.get('limit') || String(256 * 1024);
+  const offset = Number(offsetRaw);
+  const requestedLimit = Number(limitRaw);
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > size) return fail('INVALID_OFFSET', 'offset 必须是文件范围内的非负整数', 400);
+  if (!Number.isSafeInteger(requestedLimit) || requestedLimit <= 0) return fail('INVALID_LIMIT', 'limit 必须是正整数', 400);
+  const limit = Math.min(requestedLimit, 1024 * 1024);
+  const fetchLength = Math.min(Math.max(0, size - offset), limit + 4);
+
+  let bytes = new Uint8Array(0);
+  if (fetchLength > 0) {
+    const end = offset + fetchLength - 1;
+    if (isLocalMode(env)) {
+      const obj = await env.BUCKET.get(file.object_key);
+      if (!obj) return fail('OBJECT_MISSING', '存储中的文件不存在', 404);
+      const all = new Uint8Array(await new Response(obj.body).arrayBuffer());
+      if (all.byteLength !== size) throw new Error('OBJECT_LENGTH_MISMATCH');
+      bytes = all.slice(offset, end + 1);
+    } else {
+      bytes = await getObjectRange(env, file.object_key, offset, end);
+    }
+  }
+
+  // Keep UTF-8 code points intact when a caller reads by byte offset.
+  let start = 0;
+  if (offset > 0) {
+    while (start < Math.min(3, bytes.length) && (bytes[start] & 0xc0) === 0x80) start++;
+  }
+  let end = bytes.length;
+  if (end > start) {
+    let lead = end - 1;
+    while (lead >= start && (bytes[lead] & 0xc0) === 0x80) lead--;
+    if (lead >= start) {
+      const first = bytes[lead];
+      const expected = first >= 0xf0 && first <= 0xf4 ? 4
+        : first >= 0xe0 && first <= 0xef ? 3
+        : first >= 0xc2 && first <= 0xdf ? 2 : 1;
+      if (end - lead < expected) end = lead;
+    }
+  }
+
+  const content = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(start, end));
+  const actualOffset = offset + start;
+  const nextOffset = offset + end;
+  const truncated = nextOffset < size;
+  const format = url.searchParams.get('format');
+  if (format === 'text') {
+    return new Response(content, {
+      status: 200,
+      headers: {
+        'content-type': 'text/plain; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'x-clouddrop-file-size': String(size),
+        'x-clouddrop-offset': String(actualOffset),
+        'x-clouddrop-next-offset': String(nextOffset),
+        'x-clouddrop-truncated': String(truncated),
+        'access-control-allow-origin': '*',
+      },
+    });
+  }
+
+  return ok({
+    file: { id: file.id, name: file.original_name, mimeType: file.mime_type, sizeBytes: size },
+    encoding: 'utf-8',
+    offset: actualOffset,
+    nextOffset,
+    bytesReturned: end - start,
+    truncated,
+    content,
+  }, { 'cache-control': 'no-store' });
 }
 
 // GET /api/public/share/:token/files/:fileId/download
