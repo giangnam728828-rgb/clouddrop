@@ -231,7 +231,7 @@ export async function getObjectBytes(env, key, maxBytes = 64 * 1024 * 1024) {
   return bytes;
 }
 
-/** 从 B2 对象读取闭区间字节范围，供 ZIP 中央目录和单文件按需提取使用。 */
+/** 从 B2 读取闭区间字节范围。Range 会纳入 SigV4 签名，避免预签名 Range 请求的兼容性问题。 */
 export async function getObjectRange(env, key, start, end) {
   const first = Number(start);
   const last = Number(end);
@@ -239,30 +239,23 @@ export async function getObjectRange(env, key, start, end) {
     throw new Error('INVALID_OBJECT_RANGE');
   }
 
-  // Do not include Range in the SigV4 signed-header list. Some S3-compatible
-  // gateways normalize the Range header before signature verification, causing
-  // SignatureDoesNotMatch even though the byte-range itself is valid.
-  // A host-only presigned GET still authenticates the object request; Range is
-  // an ordinary, unsigned request header and is applied by the object store.
-  const cfg = b2Config(env);
-  const url = await presign({
-    host: cfg.host,
-    path: `/${cfg.bucket}/${key}`,
+  const response = await s3Fetch(env, {
     method: 'GET',
-    accessKeyId: cfg.accessKeyId,
-    secretAccessKey: cfg.secretAccessKey,
-    region: cfg.region,
-    expiresIn: 60,
-  });
-  const response = await fetch(url, {
-    method: 'GET',
+    key,
     headers: { range: `bytes=${first}-${last}` },
-    redirect: 'follow',
   });
   if (response.status !== 206) {
     const detail = await response.text().catch(() => '');
     throw new Error(`OBJECT_RANGE_FAILED ${response.status} ${detail.slice(0, 160)}`);
   }
+
+  const contentRange = response.headers.get('content-range') || '';
+  const match = /^bytes (\\d+)-(\\d+)\\/(\\d+|\\*)$/i.exec(contentRange);
+  if (match && (Number(match[1]) !== first || Number(match[2]) !== last)) {
+    await response.body?.cancel();
+    throw new Error('OBJECT_RANGE_HEADER_MISMATCH');
+  }
+
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength !== last - first + 1) throw new Error('OBJECT_RANGE_LENGTH_MISMATCH');
   return bytes;
