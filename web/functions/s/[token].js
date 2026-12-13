@@ -174,6 +174,11 @@ export async function onRequestGet({ request, env, params }) {
   }
 
   const safePayload = JSON.stringify(payload).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const machineManifestUrl = new URL(request.url);
+  machineManifestUrl.searchParams.set('format', 'json');
+  const alternateManifest = `<link rel="alternate" type="application/json" title="CloudDrop AI file manifest" href="${escapeHtml(machineManifestUrl.toString())}">`;
+  html = html.replace('</head>', `${alternateManifest}</head>`);
+
   const injection = `<script>window.CLOUDDROP_SHARE_TOKEN=${JSON.stringify(token)};window.CLOUDDROP_SHARE_DATA=${safePayload};</script>`;
   html = html.replace(scriptTag, injection + scriptTag);
   html = html.replace('<div id="app" aria-live="polite">', `<div id="app" aria-live="polite">${serverRendered}`);
