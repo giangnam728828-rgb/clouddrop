@@ -42,5 +42,5 @@ jobs:
         working-directory: web
         run: |
           npm run build
-          test -f 'dist/functions/s/[token].js'
-          test -f 'dist/functions/api/public/share/[token]/files/[fileId]/content.js'
+          test -f 'functions/s/[token].js'
+          test -f 'functions/api/public/share/[token]/files/[fileId]/content.js'
