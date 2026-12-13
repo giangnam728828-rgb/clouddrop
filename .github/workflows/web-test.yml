@@ -1,0 +1,46 @@
+name: Web Tests
+
+on:
+  pull_request:
+    paths:
+      - 'web/**'
+      - '.github/workflows/web-test.yml'
+  push:
+    branches: [ main ]
+    paths:
+      - 'web/**'
+      - '.github/workflows/web-test.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Pages and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: Run web tests
+        working-directory: web
+        run: npm test
+      - name: Check JavaScript syntax
+        working-directory: web
+        run: |
+          node --check src/assets/share.js
+          node --check 'functions/s/[token].js'
+          node --check 'functions/api/public/share/[token]/files/[fileId]/content.js'
+      - name: Build Pages assets and functions
+        working-directory: web
+        run: |
+          npm run build
+          test -f 'dist/functions/s/[token].js'
+          test -f 'dist/functions/api/public/share/[token]/files/[fileId]/content.js'
