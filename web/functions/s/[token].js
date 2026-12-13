@@ -170,7 +170,7 @@ export async function onRequestGet({ request, env, params }) {
     serverRendered = `<section class="card"><h2>暂时无法读取分享清单</h2><p>${escapeHtml(payload?.error?.message || `HTTP ${apiResponse.status}`)}</p></section>`;
   }
 
-  const safePayload = JSON.stringify(payload).replace(/</g, '\\u003c').replace(/\\u2028/g, '\\\\u2028').replace(/\\u2029/g, '\\\\u2029');
+  const safePayload = JSON.stringify(payload).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   const injection = `<script>window.CLOUDDROP_SHARE_TOKEN=${JSON.stringify(token)};window.CLOUDDROP_SHARE_DATA=${safePayload};</script>`;
   html = html.replace(scriptTag, injection + scriptTag);
   html = html.replace('<div id="app" aria-live="polite">', `<div id="app" aria-live="polite">${serverRendered}`);
