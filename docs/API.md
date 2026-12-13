@@ -165,7 +165,7 @@ URL 15 分钟有效。App 直接把分片 PUT 到这个地址，**不经过 Work
 响应**不含** `object_key`、B2 凭据或任何内部路径。
 
 ### `GET /api/public/share/:token/files/:fileId/download`
-文件过期或分享撤销 → 410。对不超过配置缓存上限的文件，Worker 会在验证分享权限后优先读取边缘缓存；未命中时从 B2 读取并异步填充缓存。默认缓存上限 128 MiB、缓存时间最长 6 小时（可通过 `PUBLIC_EDGE_CACHE_MAX_BYTES` 和 `PUBLIC_EDGE_CACHE_TTL_SECONDS` 调整）。缓存命中仍会先检查分享状态和文件有效期。超出缓存上限时保留 B2 预签名下载路径。
+文件过期或分享撤销 → 410。默认使用 B2 预签名下载；支持 `Range: bytes=start-end` 的单范围请求，用于 ZIP/PDF 等在线预览。若 API 同时绑定到自有域名或 Cloudflare Zone Route，可设置 `PUBLIC_EDGE_CACHE_ENABLED=1` 启用 Worker Cache API，对不超过 128 MiB 的文件进行缓存（默认最长 6 小时，可用 `PUBLIC_EDGE_CACHE_MAX_BYTES` 和 `PUBLIC_EDGE_CACHE_TTL_SECONDS` 调整）。**注意：Cloudflare 的 Cache API 在 `workers.dev` 部署上不生效，因此当前 `workers.dev` 生产地址保持关闭；缓存只在自有域名/Zone Route 部署时启用。** 每次缓存查找前仍会检查分享状态和文件有效期；缓存按数据中心本地保存，不承诺跨区域首访命中。
 
 支持单一字节范围请求（`Range: bytes=start-end`）。在线预览和 ZIP/PDF 查看器可使用 Range；响应会提供 `Content-Range` 和 `Accept-Ranges`。
 
