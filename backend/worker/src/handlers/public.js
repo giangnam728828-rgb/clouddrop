@@ -358,12 +358,12 @@ export async function handlePublicFileContent(request, env, token, fileId) {
 }
 
 function publicDownloadDisposition(fileName, inline) {
-  const safeName = String(fileName || 'download').replace(/[^\\w.\\-\\u4e00-\\u9fff ]+/g, '_');
+  const safeName = String(fileName || 'download').replace(/[^\w.\-\u4e00-\u9fff ]+/g, '_');
   return `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(safeName)}`;
 }
 
 function parseSingleByteRange(value, size) {
-  const match = /^bytes=(\\d*)-(\\d*)$/i.exec(String(value || '').trim());
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(String(value || '').trim());
   if (!match || (!match[1] && !match[2]) || size <= 0) return null;
   let start;
   let end;
