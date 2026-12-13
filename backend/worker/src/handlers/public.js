@@ -28,6 +28,19 @@ const TEXT_EXTENSIONS = new Set([
   'kt', 'kts', 'java', 'py', 'sh', 'bash', 'toml', 'properties', 'gradle', 'sql', 'svg',
 ]);
 
+function utf8CodePointLength(firstByte) {
+  return firstByte >= 0xf0 && firstByte <= 0xf4 ? 4
+    : firstByte >= 0xe0 && firstByte <= 0xef ? 3
+    : firstByte >= 0xc2 && firstByte <= 0xdf ? 2 : 1;
+}
+
+function trailingUtf8BytesNeeded(bytes) {
+  let lead = bytes.length - 1;
+  while (lead >= 0 && (bytes[lead] & 0xc0) === 0x80) lead--;
+  if (lead < 0) return 0;
+  return Math.max(0, utf8CodePointLength(bytes[lead]) - (bytes.length - lead));
+}
+
 const ARCHIVE_EXTENSIONS = /\.(?:zip|apk|jar|docx|xlsx|pptx|odt|ods|odp|epub)$/i;
 
 // GET /api/public/share/:token
@@ -268,19 +281,35 @@ export async function handlePublicFileContent(request, env, token, fileId) {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > size) return fail('INVALID_OFFSET', 'offset 必须是文件范围内的非负整数', 400);
   if (!Number.isSafeInteger(requestedLimit) || requestedLimit <= 0) return fail('INVALID_LIMIT', 'limit 必须是正整数', 400);
   const limit = Math.min(requestedLimit, 1024 * 1024);
-  const fetchLength = Math.min(Math.max(0, size - offset), limit + 4);
+  const fetchLength = Math.min(Math.max(0, size - offset), limit);
 
   let bytes = new Uint8Array(0);
   if (fetchLength > 0) {
-    const end = offset + fetchLength - 1;
     if (isLocalMode(env)) {
       const obj = await env.BUCKET.get(file.object_key);
       if (!obj) return fail('OBJECT_MISSING', '存储中的文件不存在', 404);
       const all = new Uint8Array(await new Response(obj.body).arrayBuffer());
       if (all.byteLength !== size) throw new Error('OBJECT_LENGTH_MISMATCH');
-      bytes = all.slice(offset, end + 1);
+      bytes = all.slice(offset, offset + fetchLength);
+      // Use the emulator's local bytes only for the few continuation bytes
+      // needed to finish a UTF-8 character at the page boundary.
+      const extra = trailingUtf8BytesNeeded(bytes);
+      if (extra > 0 && offset + bytes.length < size) {
+        bytes = all.slice(offset, Math.min(size, offset + fetchLength + extra));
+      }
     } else {
-      bytes = await getObjectRange(env, file.object_key, offset, end);
+      bytes = await getObjectRange(env, file.object_key, offset, offset + fetchLength - 1);
+      const extra = trailingUtf8BytesNeeded(bytes);
+      if (extra > 0 && offset + bytes.length < size) {
+        const extraBytes = await getObjectRange(
+          env, file.object_key, offset + bytes.length,
+          Math.min(size - 1, offset + bytes.length + extra - 1),
+        );
+        const combined = new Uint8Array(bytes.length + extraBytes.length);
+        combined.set(bytes);
+        combined.set(extraBytes, bytes.length);
+        bytes = combined;
+      }
     }
   }
 
@@ -293,13 +322,7 @@ export async function handlePublicFileContent(request, env, token, fileId) {
   if (end > start) {
     let lead = end - 1;
     while (lead >= start && (bytes[lead] & 0xc0) === 0x80) lead--;
-    if (lead >= start) {
-      const first = bytes[lead];
-      const expected = first >= 0xf0 && first <= 0xf4 ? 4
-        : first >= 0xe0 && first <= 0xef ? 3
-        : first >= 0xc2 && first <= 0xdf ? 2 : 1;
-      if (end - lead < expected) end = lead;
-    }
+    if (lead >= start && end - lead < utf8CodePointLength(bytes[lead])) end = lead;
   }
 
   const content = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(start, end));
