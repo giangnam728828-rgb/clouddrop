@@ -118,7 +118,7 @@ test('公开文件下载使用边缘缓存，Range 命中缓存，撤销分享�
       if (!stored) return undefined;
       const range = request.headers.get('range');
       if (!range) return stored.clone();
-      const match = /^bytes=(\\d+)-(\\d*)$/.exec(range);
+      const match = /^bytes=(\d+)-(\d*)$/.exec(range);
       if (!match) return undefined;
       const all = new Uint8Array(await stored.clone().arrayBuffer());
       const start = Number(match[1]);
