@@ -401,7 +401,9 @@ function publicDownloadResponse(source, file, inline, cacheStatus) {
  */
 async function handleEdgeCachedDownload(request, env, col, file, inline, ctx) {
   const cache = globalThis.caches?.default;
-  if (!cache || isLocalMode(env) || !ctx || typeof ctx.waitUntil !== 'function') return null;
+  // Cache API has no effect on workers.dev. Keep it explicitly disabled unless
+  // the API is also reachable through a custom-domain/zone route.
+  if (String(env.PUBLIC_EDGE_CACHE_ENABLED || '0') !== '1' || !cache || isLocalMode(env) || !ctx || typeof ctx.waitUntil !== 'function') return null;
 
   const size = Number(file.size_bytes || 0);
   const maxBytes = Number(env.PUBLIC_EDGE_CACHE_MAX_BYTES || 128 * 1024 * 1024);
@@ -421,7 +423,10 @@ async function handleEdgeCachedDownload(request, env, col, file, inline, ctx) {
 
   // The object ID is immutable for a completed upload. The synthetic host
   // creates a stable key independent of the short-lived B2 presigned URL.
-  const cacheKey = new Request(`https://clouddrop-edge-cache.invalid/objects/${encodeURIComponent(file.id)}`);
+  const cacheUrl = new URL(request.url);
+  cacheUrl.pathname = `/__clouddrop-internal-cache/objects/${encodeURIComponent(file.id)}`;
+  cacheUrl.search = '';
+  const cacheKey = new Request(cacheUrl.toString());
   const rangeHeader = request.headers.get('range');
   if (rangeHeader && request.headers.has('if-range')) return null;
 
