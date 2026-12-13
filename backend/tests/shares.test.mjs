@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEnv } from './lib/env.mjs';
 import { handleRestoreFileShare } from '../worker/src/handlers/shares.js';
-import { handlePublicShare, handlePublicDownload } from '../worker/src/handlers/public.js';
+import { handlePublicShare, handlePublicDownload, handlePublicFileContent, handlePublicArchiveManifest } from '../worker/src/handlers/public.js';
 import { hashToken } from '../worker/src/handlers/uploads.js';
 import worker from '../worker/src/index.js';
 
@@ -28,11 +28,14 @@ async function withEnv(run, overrides = {}) {
   }
 }
 
-async function insertReadyFile(env, { id, collectionId = null, name = 'test.zip', expiresAt = null }) {
+async function insertReadyFile(env, {
+  id, collectionId = null, name = 'test.zip', expiresAt = null,
+  mimeType = 'application/zip', sizeBytes = 4,
+}) {
   await env.DB.prepare(
     "INSERT INTO files (id, collection_id, original_name, object_key, mime_type, size_bytes, reserved_bytes, status, created_at, uploaded_at, expires_at) " +
-      "VALUES (?1, ?2, ?3, ?4, 'application/zip', 4, 0, 'ready', ?5, ?5, ?6)",
-  ).bind(id, collectionId, name, 'objects/' + id, Date.now(), expiresAt).run();
+      "VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 'ready', ?7, ?7, ?8)",
+  ).bind(id, collectionId, name, 'objects/' + id, mimeType, sizeBytes, Date.now(), expiresAt).run();
 }
 
 test('恢复分享：文件仍在但集合记录丢失时，为现有文件重建分享', async () => {
@@ -104,6 +107,166 @@ test('公开分享 API 路由：新生成的 token 可以经 Worker 路由读取
   });
 });
 
+test('公开文件下载使用边缘缓存，Range 命中缓存，撤销分享立即失效', async () => {
+  const previousFetch = globalThis.fetch;
+  const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  const entries = new Map();
+  const cache = {
+    async match(request) {
+      const key = new URL(request.url).pathname;
+      const stored = entries.get(key);
+      if (!stored) return undefined;
+      const range = request.headers.get('range');
+      if (!range) return stored.clone();
+      const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+      if (!match) return undefined;
+      const all = new Uint8Array(await stored.clone().arrayBuffer());
+      const start = Number(match[1]);
+      const end = match[2] ? Math.min(Number(match[2]), all.length - 1) : all.length - 1;
+      const headers = new Headers(stored.headers);
+      headers.set('content-length', String(end - start + 1));
+      headers.set('content-range', `bytes ${start}-${end}/${all.length}`);
+      return new Response(all.slice(start, end + 1), { status: 206, headers });
+    },
+    async put(request, response) {
+      assert.equal(response.status, 200);
+      entries.set(new URL(request.url).pathname, response.clone());
+    },
+  };
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: cache } });
+  let originFetches = 0;
+  globalThis.fetch = async () => {
+    originFetches++;
+    return new Response('cache-me', {
+      status: 200,
+      headers: { 'content-type': 'text/plain', 'content-length': '8' },
+    });
+  };
+
+  try {
+    await withEnv(async (env) => {
+      const token = 'EdgeCacheToken_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      const tokenHash = await hashToken(token);
+      await env.DB.prepare(
+        "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
+          "VALUES ('col_edge_cache', ?1, 'Edge cache', ?2, NULL, NULL, 'active')",
+      ).bind(tokenHash, Date.now()).run();
+      await insertReadyFile(env, {
+        id: 'file_edge_cache', collectionId: 'col_edge_cache', name: 'cache.txt',
+        mimeType: 'text/plain', sizeBytes: 8,
+      });
+
+      const ctx = { pending: [], waitUntil(promise) { this.pending.push(promise); } };
+      const first = await handlePublicDownload(
+        new Request(`https://api.example.test/api/public/share/${token}/files/file_edge_cache/download`),
+        env, token, 'file_edge_cache', ctx,
+      );
+      assert.equal(first.status, 200);
+      assert.equal(first.headers.get('x-clouddrop-edge-cache'), 'MISS');
+      assert.equal(await first.text(), 'cache-me');
+      await Promise.all(ctx.pending);
+
+      const second = await handlePublicDownload(
+        new Request(`https://api.example.test/api/public/share/${token}/files/file_edge_cache/download`, {
+          headers: { range: 'bytes=2-5' },
+        }),
+        env, token, 'file_edge_cache', { waitUntil() {} },
+      );
+      assert.equal(second.status, 206);
+      assert.equal(second.headers.get('x-clouddrop-edge-cache'), 'HIT');
+      assert.equal(second.headers.get('content-range'), 'bytes 2-5/8');
+      assert.equal(await second.text(), 'che-');
+      assert.equal(originFetches, 1);
+
+      await env.DB.prepare('UPDATE collections SET revoked_at = ?2 WHERE id = ?1')
+        .bind('col_edge_cache', Date.now()).run();
+      const revoked = await handlePublicDownload(
+        new Request(`https://api.example.test/api/public/share/${token}/files/file_edge_cache/download`),
+        env, token, 'file_edge_cache', { waitUntil() {} },
+      );
+      assert.equal(revoked.status, 410);
+    }, {
+      DEV_LOCAL_R2: '0',
+      PUBLIC_EDGE_CACHE_ENABLED: '1',
+      B2_ENDPOINT: 'https://s3.us-east-005.backblazeb2.com',
+      B2_REGION: 'us-east-005',
+      B2_BUCKET_NAME: 'clouddrop-files',
+      B2_ACCESS_KEY_ID: 'test-key-id',
+      B2_SECRET_ACCESS_KEY: 'test-secret-key',
+    });
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
+    else delete globalThis.caches;
+  }
+});
+
+test('公开文本读取接口支持分页，并且只读取分享内的文件', async () => {
+  await withEnv(async (env) => {
+    const token = 'AITextReaderToken_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const tokenHash = await hashToken(token);
+    await env.DB.prepare(
+      "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
+        "VALUES ('col_ai_text', ?1, 'AI text', ?2, NULL, NULL, 'active')",
+    ).bind(tokenHash, Date.now()).run();
+
+    const contents = new TextEncoder().encode('Hello CloudDrop');
+    await insertReadyFile(env, {
+      id: 'file_ai_text', collectionId: 'col_ai_text', name: 'notes.txt',
+      mimeType: 'text/plain; charset=utf-8', sizeBytes: contents.byteLength,
+    });
+    await env.BUCKET.put('objects/file_ai_text', contents, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
+
+    const first = await handlePublicFileContent(
+      new Request(`https://api.example.test/api/public/share/${token}/files/file_ai_text/content?format=json&offset=0&limit=5`),
+      env, token, 'file_ai_text',
+    );
+    assert.equal(first.status, 200);
+    const firstBody = await first.json();
+    assert.equal(firstBody.content, 'Hello');
+    assert.equal(firstBody.nextOffset, 5);
+    assert.equal(firstBody.truncated, true);
+
+    const second = await handlePublicFileContent(
+      new Request(`https://api.example.test/api/public/share/${token}/files/file_ai_text/content?format=json&offset=${firstBody.nextOffset}&limit=5`),
+      env, token, 'file_ai_text',
+    );
+    const secondBody = await second.json();
+    assert.equal(secondBody.content, ' Clou');
+    assert.equal(secondBody.nextOffset, 10);
+  }, { DEV_LOCAL_R2: '1' });
+});
+
+test('公开文本读取接口经 Worker 路由可用，且不会读出分享集合之外的文件', async () => {
+  await withEnv(async (env) => {
+    const token = 'AIRoutedTextReader_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const tokenHash = await hashToken(token);
+    await env.DB.prepare(
+      "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
+        "VALUES ('col_ai_route', ?1, 'AI route', ?2, NULL, NULL, 'active')",
+    ).bind(tokenHash, Date.now()).run();
+    const data = new TextEncoder().encode('safe');
+    await insertReadyFile(env, {
+      id: 'file_ai_route', collectionId: 'col_ai_route', name: 'safe.txt',
+      mimeType: 'text/plain', sizeBytes: data.byteLength,
+    });
+    await env.BUCKET.put('objects/file_ai_route', data);
+
+    const response = await worker.fetch(
+      new Request(`https://clouddrop-api.example.workers.dev/api/public/share/${token}/files/file_ai_route/content?format=json`),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).content, 'safe');
+
+    const outside = await worker.fetch(
+      new Request(`https://clouddrop-api.example.workers.dev/api/public/share/${token}/files/not-in-share/content?format=json`),
+      env,
+    );
+    assert.equal(outside.status, 404);
+  }, { DEV_LOCAL_R2: '1' });
+});
+
 test('恢复分享：不存在的文件返回 404', async () => {
   await withEnv(async (env) => {
     const response = await handleRestoreFileShare(env, 'missing-file');
@@ -120,7 +283,7 @@ test('ZIP inline 预览由 Worker 代理 Range 字节流，不再要求浏览器
       "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
         "VALUES ('col_proxy_range', ?1, 'proxy range', ?2, NULL, NULL, 'active')",
     ).bind(tokenHash, Date.now()).run();
-    await insertReadyFile(env, { id: 'file_proxy_range', collectionId: 'col_proxy_range', name: 'bundle.zip' });
+    await insertReadyFile(env, { id: 'file_proxy_range', collectionId: 'col_proxy_range', name: 'bundle.zip', sizeBytes: 10 });
 
     const originalFetch = globalThis.fetch;
     let upstreamRequest;

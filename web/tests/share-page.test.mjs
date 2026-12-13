@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const source = fs.readFileSync(new URL('../src/assets/share.js', import.meta.url), 'utf8');
+const pageSource = fs.readFileSync(new URL('../functions/s/[token].js', import.meta.url), 'utf8');
+const contentProxySource = fs.readFileSync(new URL('../functions/api/public/share/[token]/files/[fileId]/content.js', import.meta.url), 'utf8');
 
 test('share pages do not rebuild archives in the browser', () => {
   assert.doesNotMatch(source, /buildZip|FetchStreamReader|ZipWriter|showSaveFilePicker|正在本地流式打包|全部下载（ZIP）/);
@@ -56,4 +58,21 @@ test('archive directory includes search and larger preview limits', () => {
   assert.match(source, /MAX_TEXT_PREVIEW = 8/);
   assert.match(source, /MAX_IMAGE_PREVIEW = 64/);
   assert.match(source, /MAX_PDF_PREVIEW = 100/);
+});
+
+
+test('share pages reuse the server-rendered manifest instead of repeating the metadata fetch', () => {
+  assert.match(source, /window\.CLOUDDROP_SHARE_DATA/);
+  assert.match(source, /preloaded && preloaded\.ok/);
+});
+
+
+test('share JSON manifest exposes AI readers for text, archive and binary files', () => {
+  assert.match(pageSource, /payload\.aiReader/);
+  assert.match(pageSource, /contentUrl/);
+  assert.match(pageSource, /archiveManifestUrl/);
+  assert.match(pageSource, /inlineUrl/);
+  assert.match(pageSource, /entry\.aiUrl/);
+  assert.match(pageSource, /window\.CLOUDDROP_SHARE_DATA/);
+  assert.match(contentProxySource, /proxyPublicShare/);
 });

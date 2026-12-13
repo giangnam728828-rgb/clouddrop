@@ -165,7 +165,28 @@ URL 15 分钟有效。App 直接把分片 PUT 到这个地址，**不经过 Work
 响应**不含** `object_key`、B2 凭据或任何内部路径。
 
 ### `GET /api/public/share/:token/files/:fileId/download`
-`302` 到 B2 预签名下载地址（1 小时）。文件过期或分享撤销 → 410。
+文件过期或分享撤销 → 410。默认使用 B2 预签名下载；支持 `Range: bytes=start-end` 的单范围请求，用于 ZIP/PDF 等在线预览。若 API 同时绑定到自有域名或 Cloudflare Zone Route，可设置 `PUBLIC_EDGE_CACHE_ENABLED=1` 启用 Worker Cache API，对不超过 128 MiB 的文件进行缓存（默认最长 6 小时，可用 `PUBLIC_EDGE_CACHE_MAX_BYTES` 和 `PUBLIC_EDGE_CACHE_TTL_SECONDS` 调整）。**注意：Cloudflare 的 Cache API 在 `workers.dev` 部署上不生效，因此当前 `workers.dev` 生产地址保持关闭；缓存只在自有域名/Zone Route 部署时启用。** 每次缓存查找前仍会检查分享状态和文件有效期；缓存按数据中心本地保存，不承诺跨区域首访命中。
+
+支持单一字节范围请求（`Range: bytes=start-end`）。在线预览和 ZIP/PDF 查看器可使用 Range；响应会提供 `Content-Range` 和 `Accept-Ranges`。
+
+### `GET /api/public/share/:token/files/:fileId/content`
+供 AI / 阅读工具读取纯文本文件，支持 `txt/md/json/xml/csv/tsv/yaml/log/js/ts/py/sql` 等 UTF-8 文本格式。参数：
+
+- `format=json`（默认）：返回 `file`、`encoding`、`content`、`offset`、`nextOffset`、`truncated`。
+- `format=text`：直接返回 `text/plain; charset=utf-8`，分页游标通过响应头 `x-clouddrop-next-offset` 获取。
+- `offset`：字节偏移，默认 0。
+- `limit`：请求字节数，默认 256 KiB，最大 1 MiB。
+
+客户端应持续以 `nextOffset` 读取，直至 `truncated=false`。非文本文件返回 `415 CONTENT_NOT_TEXT`，并提供 `inlineUrl`。
+
+### `GET /api/public/share/:token/archives/:fileId/manifest`
+解析 ZIP、APK、JAR、DOCX、XLSX、PPTX、ODT、ODS、ODP、EPUB 等 ZIP 容器，返回条目清单。可读取条目会提供 `aiUrl`（`format=ai`）；文本条目另提供 `textUrl`。服务端只按需读取 B2 字节范围，不会为每个条目请求重新下载完整压缩包。
+
+### 分享页机器可读清单：`GET /s/:token?format=json`
+Pages 返回带 `schemaVersion`、`aiReader` 指引和每个文件 `ai` 字段的 JSON：
+- 文本文件：`ai.contentUrl`，按 offset/limit 分段读取。
+- ZIP 类文档：`ai.archiveManifestUrl`，读取目录后再访问条目 `aiUrl`。
+- PDF 等二进制文件：`ai.inlineUrl`，取得原始文件字节。
 
 ---
 

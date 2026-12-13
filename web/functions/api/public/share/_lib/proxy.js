@@ -5,7 +5,7 @@ export async function proxyPublicShare(request, env, tail) {
   if (request.method !== 'GET' && request.method !== 'OPTIONS') {
     return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, OPTIONS' } });
   }
-  const allowed = /^[A-Za-z0-9_-]{20,128}\/(?:archives\/[A-Za-z0-9_-]{1,128}\/(?:manifest|entries\/[0-9]{1,6})|files\/[A-Za-z0-9_-]{1,128}\/download)$/;
+  const allowed = /^[A-Za-z0-9_-]{20,128}\/(?:archives\/[A-Za-z0-9_-]{1,128}\/(?:manifest|entries\/[0-9]{1,6})|files\/[A-Za-z0-9_-]{1,128}\/(?:download|content))$/;
   if (!allowed.test(tail)) return new Response('Not Found', { status: 404 });
 
   const apiBase = String(env.CLOUDDROP_API_BASE || DEFAULT_API_BASE).replace(/\/+$/, '');
