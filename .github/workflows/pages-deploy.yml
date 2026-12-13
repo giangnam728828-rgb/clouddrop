@@ -82,6 +82,7 @@ jobs:
             'functions/api/public/share/[token]/archives/[fileId]/manifest.js',
             'functions/api/public/share/[token]/archives/[fileId]/entries/[entryId].js',
             'functions/api/public/share/[token]/files/[fileId]/download.js',
+            'functions/api/public/share/[token]/files/[fileId]/content.js',
           ];
           for (const file of requiredFunctions) {
             if (!fs.existsSync(file)) throw new Error('缺少 Pages Function: ' + file);
@@ -229,6 +230,14 @@ jobs:
             exit 1
           fi
           echo "Pages public-share proxy route reached Worker successfully."
+
+          content_status="$(curl --silent --show-error --output "$RUNNER_TEMP/pages-content-proxy.json" --write-out '%{http_code}' "$PAGES_BASE_URL/api/public/share/smoke-check-not-a-real-token/files/not-a-real-file/content?format=json")"
+          if [ "$content_status" != "404" ] || ! grep -q '"SHARE_NOT_FOUND"' "$RUNNER_TEMP/pages-content-proxy.json"; then
+            echo "::error::Pages AI content proxy did not reach the Worker (HTTP $content_status)"
+            cat "$RUNNER_TEMP/pages-content-proxy.json" || true
+            exit 1
+          fi
+          echo "Pages AI text-content proxy route reached Worker successfully."
 
           echo "Pages production smoke checks passed: $PAGES_BASE_URL"
 
