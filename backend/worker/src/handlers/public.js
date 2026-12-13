@@ -28,7 +28,7 @@ const TEXT_EXTENSIONS = new Set([
   'kt', 'kts', 'java', 'py', 'sh', 'bash', 'toml', 'properties', 'gradle', 'sql', 'svg',
 ]);
 
-const ARCHIVE_EXTENSIONS = /\\.(?:zip|apk|jar|docx|xlsx|pptx|odt|ods|odp|epub)$/i;
+const ARCHIVE_EXTENSIONS = /\.(?:zip|apk|jar|docx|xlsx|pptx|odt|ods|odp|epub)$/i;
 
 // GET /api/public/share/:token
 export async function handlePublicShare(env, token) {
