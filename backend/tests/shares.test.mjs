@@ -234,7 +234,7 @@ test('公开文本读取接口支持分页，并且只读取分享内的文件',
     const secondBody = await second.json();
     assert.equal(secondBody.content, ' Clou');
     assert.equal(secondBody.nextOffset, 10);
-  });
+  }, { DEV_LOCAL_R2: '1' });
 });
 
 test('公开文本读取接口经 Worker 路由可用，且不会读出分享集合之外的文件', async () => {
@@ -264,7 +264,7 @@ test('公开文本读取接口经 Worker 路由可用，且不会读出分享集
       env,
     );
     assert.equal(outside.status, 404);
-  });
+  }, { DEV_LOCAL_R2: '1' });
 });
 
 test('恢复分享：不存在的文件返回 404', async () => {
@@ -283,7 +283,7 @@ test('ZIP inline 预览由 Worker 代理 Range 字节流，不再要求浏览器
       "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
         "VALUES ('col_proxy_range', ?1, 'proxy range', ?2, NULL, NULL, 'active')",
     ).bind(tokenHash, Date.now()).run();
-    await insertReadyFile(env, { id: 'file_proxy_range', collectionId: 'col_proxy_range', name: 'bundle.zip' });
+    await insertReadyFile(env, { id: 'file_proxy_range', collectionId: 'col_proxy_range', name: 'bundle.zip', sizeBytes: 10 });
 
     const originalFetch = globalThis.fetch;
     let upstreamRequest;
