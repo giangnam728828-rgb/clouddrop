@@ -293,7 +293,7 @@ const ROUTES = [
   {
     m: 'GET',
     re: /^\/api\/public\/share\/([^/]+)\/files\/([^/]+)\/download$/,
-    h: (r, e, c, g) => handlePublicDownload(r, e, g[1], g[2]),
+    h: (r, e, c, g) => handlePublicDownload(r, e, g[1], g[2], c),
   },
   { m: 'PUT', re: /^\/api\/dev\/put\/([^/]+)\/([^/]+)$/, h: (r, e, c, g) => handleDevPut(r, e, g[1], g[2]) },
   { m: 'GET', re: /^\/api\/dev\/get\/([^/]+)$/, h: (r, e, c, g) => handleDevGet(r, e, g[1]) },
@@ -310,7 +310,7 @@ const ROUTES = [
 const PUBLIC_PATHS = [/^\/api\/health$/, /^\/api\/admin\/login$/, /^\/api\/public\//, /^\/api\/dev\//];
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const started = Date.now();
     const url = new URL(request.url);
     const path = url.pathname;
@@ -335,7 +335,7 @@ export default {
             break;
           }
         }
-        response = await route.h(request, env, {}, g, auth || {});
+        response = await route.h(request, env, ctx || {}, g, auth || {});
         break;
       }
       if (!response) response = fail('NOT_FOUND', '接口不存在', 404);
