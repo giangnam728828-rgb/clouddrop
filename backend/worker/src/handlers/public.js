@@ -162,7 +162,7 @@ export async function handlePublicArchiveManifest(request, env, token, fileId) {
       encrypted: entry.encrypted,
       readable: !entry.directory && !entry.encrypted && (entry.method === 0 || entry.method === 8) && entry.uncompressedSize <= 64 * 1024 * 1024,
       url: entry.directory ? null : new URL(`${entryBase}/${entry.id}`, base).toString(),
-      aiUrl: entry.directory || entry.encrypted || entry.uncompressedSize > 16 * 1024 * 1024 ? null : new URL(`${entryBase}/${entry.id}?format=ai`, base).toString(),
+      aiUrl: entry.directory || entry.encrypted || ![0, 8].includes(entry.method) || entry.uncompressedSize > 16 * 1024 * 1024 ? null : new URL(`${entryBase}/${entry.id}?format=ai`, base).toString(),
       textUrl: !entry.directory && /\.(?:txt|md|markdown|json|xml|csv|yaml|yml|log|html|htm|css|js|mjs|ts|tsx|jsx|java|kt|gradle|properties|toml|ini|sh|bat|py|sql|svg)$/i.test(entry.name)
         ? new URL(`${entryBase}/${entry.id}?format=text`, base).toString()
         : null,
