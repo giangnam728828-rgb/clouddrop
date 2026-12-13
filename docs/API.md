@@ -165,7 +165,28 @@ URL 15 分钟有效。App 直接把分片 PUT 到这个地址，**不经过 Work
 响应**不含** `object_key`、B2 凭据或任何内部路径。
 
 ### `GET /api/public/share/:token/files/:fileId/download`
-`302` 到 B2 预签名下载地址（1 小时）。文件过期或分享撤销 → 410。
+文件过期或分享撤销 → 410。对不超过配置缓存上限的文件，Worker 会在验证分享权限后优先读取边缘缓存；未命中时从 B2 读取并异步填充缓存。默认缓存上限 128 MiB、缓存时间最长 6 小时（可通过 `PUBLIC_EDGE_CACHE_MAX_BYTES` 和 `PUBLIC_EDGE_CACHE_TTL_SECONDS` 调整）。缓存命中仍会先检查分享状态和文件有效期。超出缓存上限时保留 B2 预签名下载路径。
+
+支持单一字节范围请求（`Range: bytes=start-end`）。在线预览和 ZIP/PDF 查看器可使用 Range；响应会提供 `Content-Range` 和 `Accept-Ranges`。
+
+### `GET /api/public/share/:token/files/:fileId/content`
+供 AI / 阅读工具读取纯文本文件，支持 `txt/md/json/xml/csv/tsv/yaml/log/js/ts/py/sql` 等 UTF-8 文本格式。参数：
+
+- `format=json`（默认）：返回 `file`、`encoding`、`content`、`offset`、`nextOffset`、`truncated`。
+- `format=text`：直接返回 `text/plain; charset=utf-8`，分页游标通过响应头 `x-clouddrop-next-offset` 获取。
+- `offset`：字节偏移，默认 0。
+- `limit`：请求字节数，默认 256 KiB，最大 1 MiB。
+
+客户端应持续以 `nextOffset` 读取，直至 `truncated=false`。非文本文件返回 `415 CONTENT_NOT_TEXT`，并提供 `inlineUrl`。
+
+### `GET /api/public/share/:token/archives/:fileId/manifest`
+解析 ZIP、APK、JAR、DOCX、XLSX、PPTX、ODT、ODS、ODP、EPUB 等 ZIP 容器，返回条目清单。可读取条目会提供 `aiUrl`（`format=ai`）；文本条目另提供 `textUrl`。服务端只按需读取 B2 字节范围，不会为每个条目请求重新下载完整压缩包。
+
+### 分享页机器可读清单：`GET /s/:token?format=json`
+Pages 返回带 `schemaVersion`、`aiReader` 指引和每个文件 `ai` 字段的 JSON：
+- 文本文件：`ai.contentUrl`，按 offset/limit 分段读取。
+- ZIP 类文档：`ai.archiveManifestUrl`，读取目录后再访问条目 `aiUrl`。
+- PDF 等二进制文件：`ai.inlineUrl`，取得原始文件字节。
 
 ---
 
