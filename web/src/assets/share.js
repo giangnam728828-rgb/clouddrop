@@ -267,6 +267,15 @@ async function load() {
     return;
   }
 
+  // Pages already fetched this payload to server-render the page. Reuse it
+  // instead of making the browser issue the same metadata request a second time.
+  const preloaded = window.CLOUDDROP_SHARE_DATA;
+  if (preloaded && preloaded.ok && preloaded.share && Array.isArray(preloaded.files)) {
+    state.data = preloaded;
+    renderShare();
+    return;
+  }
+
   let payload;
   try {
     payload = await fetchJsonWithRetry(`${apiBase()}/api/public/share/${encodeURIComponent(token)}`);
