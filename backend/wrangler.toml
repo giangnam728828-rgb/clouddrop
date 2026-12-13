@@ -39,6 +39,8 @@ B2_BUCKET_NAME = "clouddrop-files"
 
 # Production uploads go directly to B2 using presigned URLs.
 DEV_LOCAL_R2 = "0"
+# Workers Cache API is opt-in and requires a custom domain/zone route (not workers.dev).
+PUBLIC_EDGE_CACHE_ENABLED = "0"
 
 # Local-only R2 emulator binding. Used only by "npm run dev".
 [env.local.vars]
