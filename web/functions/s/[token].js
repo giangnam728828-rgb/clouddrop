@@ -33,6 +33,9 @@ function publicFileLinks(origin, token, file) {
 
 function jsonResponse(response, body) {
   const headers = new Headers(response.headers);
+  headers.delete('content-length');
+  headers.delete('content-encoding');
+  headers.delete('etag');
   headers.set('content-type', 'application/json; charset=utf-8');
   headers.set('cache-control', 'no-store');
   headers.set('access-control-allow-origin', '*');
