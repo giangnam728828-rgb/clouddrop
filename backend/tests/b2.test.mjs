@@ -72,7 +72,7 @@ test('B2 multipart completion uses the documented XML namespace and raw ETags', 
 });
 
 
-test('B2 range reads sign the Range header and validate the returned byte range', async () => {
+test('B2 range reads use a host-only presigned URL and validate the returned byte range', async () => {
   const originalFetch = globalThis.fetch;
   let signedRequest;
   globalThis.fetch = async (url, init) => {
@@ -90,7 +90,8 @@ test('B2 range reads sign the Range header and validate the returned byte range'
     assert.deepEqual(Array.from(bytes), [3, 4, 5]);
     assert.match(signedRequest.url, /^https:\/\/s3\.us-east-005\.backblazeb2\.com\//);
     assert.equal(signedRequest.headers.range, 'bytes=2-4');
-    assert.match(signedRequest.headers.authorization, /SignedHeaders=[^,]*range/);
+    assert.match(signedRequest.url, /X-Amz-SignedHeaders=host/);
+    assert.equal(signedRequest.headers.authorization, undefined);
   } finally {
     globalThis.fetch = originalFetch;
   }
