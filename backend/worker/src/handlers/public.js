@@ -357,8 +357,138 @@ export async function handlePublicFileContent(request, env, token, fileId) {
   }, { 'cache-control': 'no-store' });
 }
 
+function publicDownloadDisposition(fileName, inline) {
+  const safeName = String(fileName || 'download').replace(/[^\\w.\\-\\u4e00-\\u9fff ]+/g, '_');
+  return `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(safeName)}`;
+}
+
+function parseSingleByteRange(value, size) {
+  const match = /^bytes=(\\d*)-(\\d*)$/i.exec(String(value || '').trim());
+  if (!match || (!match[1] && !match[2]) || size <= 0) return null;
+  let start;
+  let end;
+  if (!match[1]) {
+    const suffix = Number(match[2]);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return null;
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] ? Number(match[2]) : size - 1;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) return null;
+    if (start >= size) return null;
+    end = Math.min(end, size - 1);
+  }
+  return { start, end };
+}
+
+function publicDownloadResponse(source, file, inline, cacheStatus) {
+  const headers = new Headers(source.headers);
+  headers.set('content-type', headers.get('content-type') || file.mime_type || 'application/octet-stream');
+  headers.set('content-disposition', publicDownloadDisposition(file.original_name, inline));
+  headers.set('accept-ranges', 'bytes');
+  headers.set('cache-control', 'no-store');
+  headers.set('x-content-type-options', 'nosniff');
+  headers.set('access-control-allow-origin', '*');
+  if (cacheStatus) headers.set('x-clouddrop-edge-cache', cacheStatus);
+  return new Response(source.body, { status: source.status, statusText: source.statusText, headers });
+}
+
+/**
+ * Private per-Worker edge cache for public-share downloads.
+ * Share/file authorization is checked before every cache lookup, so revoking a
+ * share or expiring a file takes effect immediately even while bytes remain cached.
+ */
+async function handleEdgeCachedDownload(request, env, col, file, inline, ctx) {
+  const cache = globalThis.caches?.default;
+  if (!cache || isLocalMode(env) || !ctx || typeof ctx.waitUntil !== 'function') return null;
+
+  const size = Number(file.size_bytes || 0);
+  const maxBytes = Number(env.PUBLIC_EDGE_CACHE_MAX_BYTES || 128 * 1024 * 1024);
+  if (!Number.isSafeInteger(size) || size <= 0 || !Number.isSafeInteger(maxBytes) || size > maxBytes) return null;
+
+  const configuredTtl = Number(env.PUBLIC_EDGE_CACHE_TTL_SECONDS || 21600);
+  if (!Number.isSafeInteger(configuredTtl) || configuredTtl <= 0) return null;
+  const expiryTimes = [file.expires_at, col.expires_at]
+    .filter((value) => value !== null && value !== undefined)
+    .map(Number)
+    .filter((value) => Number.isFinite(value) && value > 0);
+  const secondsToExpiry = expiryTimes.length
+    ? Math.floor((Math.min(...expiryTimes) - now()) / 1000)
+    : configuredTtl;
+  const ttl = Math.min(configuredTtl, secondsToExpiry);
+  if (ttl <= 0) return null;
+
+  // The object ID is immutable for a completed upload. The synthetic host
+  // creates a stable key independent of the short-lived B2 presigned URL.
+  const cacheKey = new Request(`https://clouddrop-edge-cache.invalid/objects/${encodeURIComponent(file.id)}`);
+  const rangeHeader = request.headers.get('range');
+  if (rangeHeader && request.headers.has('if-range')) return null;
+
+  try {
+    const lookup = rangeHeader
+      ? new Request(cacheKey.url, { headers: { range: rangeHeader } })
+      : cacheKey;
+    const cached = await cache.match(lookup);
+    if (cached) return publicDownloadResponse(cached, file, inline, 'HIT');
+
+    const signedUrl = await presignDownloadUrl(env, file.object_key, file.original_name, false);
+    const populate = async () => {
+      const origin = await fetch(signedUrl, { method: 'GET', redirect: 'follow' });
+      if (!origin.ok || origin.status !== 200 || !origin.body) {
+        await origin.body?.cancel();
+        return;
+      }
+      const headers = new Headers(origin.headers);
+      headers.delete('content-disposition');
+      headers.set('content-type', headers.get('content-type') || file.mime_type || 'application/octet-stream');
+      headers.set('content-length', headers.get('content-length') || String(size));
+      headers.set('accept-ranges', 'bytes');
+      headers.set('cache-control', `public, max-age=${ttl}`);
+      const cacheable = new Response(origin.body, { status: 200, headers });
+      await cache.put(cacheKey, cacheable);
+    };
+
+    if (rangeHeader) {
+      const range = parseSingleByteRange(rangeHeader, size);
+      if (!range) return null;
+      const bytes = await getObjectRange(env, file.object_key, range.start, range.end);
+      ctx.waitUntil(populate().catch(() => {}));
+      return new Response(bytes, {
+        status: 206,
+        headers: {
+          'content-type': file.mime_type || 'application/octet-stream',
+          'content-length': String(bytes.byteLength),
+          'content-range': `bytes ${range.start}-${range.end}/${size}`,
+          'accept-ranges': 'bytes',
+          'content-disposition': publicDownloadDisposition(file.original_name, inline),
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          'access-control-allow-origin': '*',
+          'x-clouddrop-edge-cache': 'MISS',
+        },
+      });
+    }
+
+    const origin = await fetch(signedUrl, { method: 'GET', redirect: 'follow' });
+    if (!origin.ok || origin.status !== 200) return publicDownloadResponse(origin, file, inline, 'BYPASS');
+    const headers = new Headers(origin.headers);
+    headers.delete('content-disposition');
+    headers.set('content-type', headers.get('content-type') || file.mime_type || 'application/octet-stream');
+    headers.set('content-length', headers.get('content-length') || String(size));
+    headers.set('accept-ranges', 'bytes');
+    headers.set('cache-control', `public, max-age=${ttl}`);
+    const cacheable = new Response(origin.body, { status: 200, headers });
+    ctx.waitUntil(cache.put(cacheKey, cacheable.clone()).catch(() => {}));
+    return publicDownloadResponse(cacheable, file, inline, 'MISS');
+  } catch {
+    // A cache failure must never prevent the existing direct-download path.
+    return null;
+  }
+}
+
 // GET /api/public/share/:token/files/:fileId/download
-export async function handlePublicDownload(request, env, token, fileId) {
+export async function handlePublicDownload(request, env, token, fileId, ctx) {
   const { col, error } = await loadShare(env, token);
   if (error) return error;
   const ts = now();
@@ -374,6 +504,9 @@ export async function handlePublicDownload(request, env, token, fileId) {
   }
 
   const inline = new URL(request.url).searchParams.get('inline') === '1';
+  const cached = await handleEdgeCachedDownload(request, env, col, file, inline, ctx);
+  if (cached) return cached;
+
   if (isLocalMode(env)) {
     const target = new URL(`/api/dev/get/${file.id}`, request.url);
     if (inline) target.searchParams.set('inline', '1');
