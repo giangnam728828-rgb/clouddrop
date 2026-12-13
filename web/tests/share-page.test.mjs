@@ -57,3 +57,9 @@ test('archive directory includes search and larger preview limits', () => {
   assert.match(source, /MAX_IMAGE_PREVIEW = 64/);
   assert.match(source, /MAX_PDF_PREVIEW = 100/);
 });
+
+
+test('share pages reuse the server-rendered manifest instead of repeating the metadata fetch', () => {
+  assert.match(source, /window\.CLOUDDROP_SHARE_DATA/);
+  assert.match(source, /preloaded && preloaded\.ok/);
+});
