@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEnv } from './lib/env.mjs';
 import { handleRestoreFileShare } from '../worker/src/handlers/shares.js';
-import { handlePublicShare, handlePublicDownload } from '../worker/src/handlers/public.js';
+import { handlePublicShare, handlePublicDownload, handlePublicFileContent, handlePublicArchiveManifest } from '../worker/src/handlers/public.js';
 import { hashToken } from '../worker/src/handlers/uploads.js';
 import worker from '../worker/src/index.js';
 
@@ -28,11 +28,14 @@ async function withEnv(run, overrides = {}) {
   }
 }
 
-async function insertReadyFile(env, { id, collectionId = null, name = 'test.zip', expiresAt = null }) {
+async function insertReadyFile(env, {
+  id, collectionId = null, name = 'test.zip', expiresAt = null,
+  mimeType = 'application/zip', sizeBytes = 4,
+}) {
   await env.DB.prepare(
     "INSERT INTO files (id, collection_id, original_name, object_key, mime_type, size_bytes, reserved_bytes, status, created_at, uploaded_at, expires_at) " +
-      "VALUES (?1, ?2, ?3, ?4, 'application/zip', 4, 0, 'ready', ?5, ?5, ?6)",
-  ).bind(id, collectionId, name, 'objects/' + id, Date.now(), expiresAt).run();
+      "VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 'ready', ?7, ?7, ?8)",
+  ).bind(id, collectionId, name, 'objects/' + id, mimeType, sizeBytes, Date.now(), expiresAt).run();
 }
 
 test('恢复分享：文件仍在但集合记录丢失时，为现有文件重建分享', async () => {
@@ -101,6 +104,72 @@ test('公开分享 API 路由：新生成的 token 可以经 Worker 路由读取
     const body = await response.json();
     assert.equal(body.ok, true);
     assert.equal(body.files[0].id, 'file_route_check');
+  });
+});
+
+test('公开文本读取接口支持分页，并且只读取分享内的文件', async () => {
+  await withEnv(async (env) => {
+    const token = 'AITextReaderToken_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const tokenHash = await hashToken(token);
+    await env.DB.prepare(
+      "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
+        "VALUES ('col_ai_text', ?1, 'AI text', ?2, NULL, NULL, 'active')",
+    ).bind(tokenHash, Date.now()).run();
+
+    const contents = new TextEncoder().encode('Hello CloudDrop');
+    await insertReadyFile(env, {
+      id: 'file_ai_text', collectionId: 'col_ai_text', name: 'notes.txt',
+      mimeType: 'text/plain; charset=utf-8', sizeBytes: contents.byteLength,
+    });
+    await env.BUCKET.put('objects/file_ai_text', contents, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } });
+
+    const first = await handlePublicFileContent(
+      new Request(`https://api.example.test/api/public/share/${token}/files/file_ai_text/content?format=json&offset=0&limit=5`),
+      env, token, 'file_ai_text',
+    );
+    assert.equal(first.status, 200);
+    const firstBody = await first.json();
+    assert.equal(firstBody.content, 'Hello');
+    assert.equal(firstBody.nextOffset, 5);
+    assert.equal(firstBody.truncated, true);
+
+    const second = await handlePublicFileContent(
+      new Request(`https://api.example.test/api/public/share/${token}/files/file_ai_text/content?format=json&offset=${firstBody.nextOffset}&limit=5`),
+      env, token, 'file_ai_text',
+    );
+    const secondBody = await second.json();
+    assert.equal(secondBody.content, 'Cloud');
+    assert.equal(secondBody.nextOffset, 10);
+  });
+});
+
+test('公开文本读取接口经 Worker 路由可用，且不会读出分享集合之外的文件', async () => {
+  await withEnv(async (env) => {
+    const token = 'AIRoutedTextReader_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const tokenHash = await hashToken(token);
+    await env.DB.prepare(
+      "INSERT INTO collections (id, share_token_hash, title, created_at, expires_at, revoked_at, status) " +
+        "VALUES ('col_ai_route', ?1, 'AI route', ?2, NULL, NULL, 'active')",
+    ).bind(tokenHash, Date.now()).run();
+    const data = new TextEncoder().encode('safe');
+    await insertReadyFile(env, {
+      id: 'file_ai_route', collectionId: 'col_ai_route', name: 'safe.txt',
+      mimeType: 'text/plain', sizeBytes: data.byteLength,
+    });
+    await env.BUCKET.put('objects/file_ai_route', data);
+
+    const response = await worker.fetch(
+      new Request(`https://clouddrop-api.example.workers.dev/api/public/share/${token}/files/file_ai_route/content?format=json`),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).content, 'safe');
+
+    const outside = await worker.fetch(
+      new Request(`https://clouddrop-api.example.workers.dev/api/public/share/${token}/files/not-in-share/content?format=json`),
+      env,
+    );
+    assert.equal(outside.status, 404);
   });
 });
 
